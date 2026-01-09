@@ -1,8 +1,10 @@
-import React from "react";
+import React, { useState } from "react";
 import { SidebarProvider, SidebarInset, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { cn } from "@/lib/utils";
+import { GlobalErrorModal } from "@/components/GlobalErrorModal";
+import { useQueryClient } from "@tanstack/react-query";
 type AppLayoutProps = {
   children: React.ReactNode;
   container?: boolean;
@@ -10,13 +12,19 @@ type AppLayoutProps = {
   className?: string;
   contentClassName?: string;
 };
-export function AppLayout({ 
-  children, 
-  container = false, 
+export function AppLayout({
+  children,
+  container = false,
   fullWidth = false,
-  className, 
-  contentClassName 
+  className,
+  contentClassName
 }: AppLayoutProps): JSX.Element {
+  const queryClient = useQueryClient();
+  const [globalError, setGlobalError] = useState<Error | null>(null);
+  const handleRetry = () => {
+    queryClient.invalidateQueries();
+    setGlobalError(null);
+  };
   return (
     <SidebarProvider defaultOpen={true}>
       <AppSidebar />
@@ -34,6 +42,7 @@ export function AppLayout({
         )}>
           {children}
         </main>
+        <GlobalErrorModal error={globalError} onClear={() => setGlobalError(null)} onRetry={handleRetry} />
       </SidebarInset>
     </SidebarProvider>
   );

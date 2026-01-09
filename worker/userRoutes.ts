@@ -1,10 +1,8 @@
 import { Hono } from "hono";
 import { Env } from './core-utils';
-import type { ApiResponse, DashboardStats, Asset, Run, BatchRunResponse } from '@shared/types';
+import type { ApiResponse, DashboardStats, Asset, Run, BatchRunResponse, Schedule, PartitionMetadata } from '@shared/types';
 export function userRoutes(app: Hono<{ Bindings: Env }>) {
-    const getStub = (c: any) => {
-        return c.env.GlobalDurableObject.get(c.env.GlobalDurableObject.idFromName("global"));
-    };
+    const getStub = (c: any) => c.env.GlobalDurableObject.get(c.env.GlobalDurableObject.idFromName("global"));
     app.get('/api/assets', async (c) => {
         const stub = getStub(c);
         const assets = await stub.getAllAssets();
@@ -16,6 +14,25 @@ export function userRoutes(app: Hono<{ Bindings: Env }>) {
         const details = await stub.getAssetDetails(id);
         if (!details) return c.json({ success: false, error: "Asset not found" }, 404);
         return c.json({ success: true, data: details } satisfies ApiResponse<{asset: Asset, history: Run[]}>);
+    });
+    app.put('/api/assets/:id/schedule', async (c) => {
+        const id = c.req.param('id');
+        const schedule = await c.req.json<Schedule>();
+        const stub = getStub(c);
+        const asset = await stub.updateAssetSchedule(id, schedule);
+        return c.json({ success: true, data: asset } satisfies ApiResponse<Asset>);
+    });
+    app.get('/api/assets/:id/partitions', async (c) => {
+        const id = c.req.param('id');
+        const stub = getStub(c);
+        const partitions = await stub.getAssetPartitions(id);
+        return c.json({ success: true, data: partitions } satisfies ApiResponse<PartitionMetadata[]>);
+    });
+    app.post('/api/pipeline/update', async (c) => {
+        const { assets } = await c.req.json<{ assets: Asset[] }>();
+        const stub = getStub(c);
+        const updated = await stub.updatePipeline(assets);
+        return c.json({ success: true, data: updated } satisfies ApiResponse<Asset[]>);
     });
     app.get('/api/stats', async (c) => {
         const stub = getStub(c);
@@ -40,9 +57,9 @@ export function userRoutes(app: Hono<{ Bindings: Env }>) {
     app.post('/api/materialize/all', async (c) => {
         const stub = getStub(c);
         const runIds = await stub.batchMaterialize();
-        return c.json({ 
-            success: true, 
-            data: { runIds, message: `Triggered ${runIds.length} materializations.` } 
+        return c.json({
+            success: true,
+            data: { runIds, message: `Triggered ${runIds.length} materializations.` }
         } satisfies ApiResponse<BatchRunResponse>);
     });
 }

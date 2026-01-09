@@ -4,17 +4,31 @@ export interface LogEntry {
   level: 'INFO' | 'WARN' | 'ERROR';
   message: string;
 }
+export interface Schedule {
+  cron: string;
+  enabled: boolean;
+  timezone: string;
+}
+export interface PartitionMetadata {
+  key: string;
+  status: 'fresh' | 'stale' | 'missing';
+  lastMaterializedAt?: string;
+  rowCount?: number;
+}
 export interface Asset {
   id: string;
   key: string;
   group: string;
   description: string;
   upstreams: string[];
-  downstreams?: string[]; // Derived or explicitly stored
+  downstreams?: string[];
   lastStatus?: RunStatus;
   lastMaterializedAt?: string;
-  executionHistory?: string[]; // IDs of recent runs
+  executionHistory?: string[];
   metadata?: Record<string, string>;
+  schedule?: Schedule;
+  partitions?: PartitionMetadata[];
+  position?: { x: number; y: number };
 }
 export interface Run {
   id: string;
@@ -25,6 +39,7 @@ export interface Run {
   finishedAt?: string;
   durationMs?: number;
   logs?: LogEntry[];
+  partitionKey?: string;
 }
 export interface ApiResponse<T = unknown> {
   success: boolean;
@@ -40,4 +55,7 @@ export interface DashboardStats {
 export interface BatchRunResponse {
   runIds: string[];
   message: string;
+}
+export interface PipelineUpdateRequest {
+  assets: Asset[];
 }

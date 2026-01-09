@@ -1,22 +1,17 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Loader2, History, ExternalLink } from 'lucide-react';
+import { Loader2, History, ExternalLink, BarChart3 } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 import { Run } from '@shared/types';
 import { RunLogViewer } from '@/components/RunLogViewer';
+import { useVirtualizer } from '@tanstack/react-virtual';
 export function RunsPage() {
   const [selectedRun, setSelectedRun] = useState<Run | null>(null);
+  const parentRef = useRef<HTMLDivElement>(null);
   const { data: runs, isLoading } = useQuery<Run[]>({
     queryKey: ['runs'],
     queryFn: async () => {
@@ -26,96 +21,71 @@ export function RunsPage() {
     },
     refetchInterval: 5000,
   });
+  const rowVirtualizer = useVirtualizer({
+    count: runs?.length ?? 0,
+    getScrollElement: () => parentRef.current,
+    estimateSize: () => 52,
+    overscan: 10,
+  });
   const getStatusBadge = (status: string) => {
     switch (status) {
-      case 'success':
-        return <Badge className="bg-emerald-500/10 text-emerald-500 border-emerald-500/20 hover:bg-emerald-500/10">Success</Badge>;
-      case 'running':
-        return <Badge className="bg-blue-500/10 text-blue-500 border-blue-500/20 animate-pulse hover:bg-blue-500/10">Running</Badge>;
-      case 'failed':
-        return <Badge variant="destructive">Failed</Badge>;
-      default:
-        return <Badge variant="secondary">{status}</Badge>;
+      case 'success': return <Badge className="bg-emerald-500/10 text-emerald-500 border-emerald-500/20">Success</Badge>;
+      case 'running': return <Badge className="bg-blue-500/10 text-blue-500 border-blue-500/20 animate-pulse">Running</Badge>;
+      case 'failed': return <Badge variant="destructive">Failed</Badge>;
+      default: return <Badge variant="secondary">{status}</Badge>;
     }
   };
-  if (isLoading) {
-    return (
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 md:py-10">
-        <div className="flex items-center justify-center h-96">
-          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-        </div>
-      </div>
-    );
-  }
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 md:py-10 space-y-6">
-      <div className="flex flex-col gap-2">
-        <h1 className="text-3xl font-bold tracking-tight">Run History</h1>
-        <p className="text-muted-foreground">Monitor execution timeline and diagnostic logs for all assets.</p>
+      <div className="flex justify-between items-center">
+        <div className="space-y-1">
+          <h1 className="text-3xl font-bold tracking-tight">Run History</h1>
+          <p className="text-muted-foreground">Audit logs and performance timelines for all materializations.</p>
+        </div>
+        <div className="flex gap-2">
+           <Badge variant="outline" className="h-9 gap-2 px-3"><BarChart3 className="size-3.5" /> Timeline View</Badge>
+        </div>
       </div>
       <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-lg font-medium flex items-center gap-2">
-            <History className="h-5 w-5 text-primary" />
-            Execution Timeline
-          </CardTitle>
+        <CardHeader className="pb-3 border-b bg-muted/10">
+          <CardTitle className="text-sm font-medium flex items-center gap-2"><History className="size-4" /> Materialization History</CardTitle>
         </CardHeader>
-        <CardContent>
+        <div ref={parentRef} className="h-[600px] overflow-auto relative">
           <Table>
-            <TableHeader>
+            <TableHeader className="sticky top-0 bg-card z-10">
               <TableRow>
                 <TableHead>Status</TableHead>
                 <TableHead>Asset Key</TableHead>
                 <TableHead>Started</TableHead>
                 <TableHead>Duration</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead className="text-right pr-6">Logs</TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody>
-              {(!runs || runs.length === 0) ? (
-                <TableRow>
-                  <TableCell colSpan={5} className="h-24 text-center text-muted-foreground italic">
-                    No execution history found.
-                  </TableCell>
-                </TableRow>
+            <TableBody style={{ height: `${rowVirtualizer.getTotalSize()}px`, position: 'relative' }}>
+              {isLoading ? (
+                <div className="p-10 text-center"><Loader2 className="animate-spin mx-auto" /></div>
               ) : (
-                runs.map((run) => (
-                  <TableRow key={run.id} className="group hover:bg-muted/50 transition-colors">
-                    <TableCell>{getStatusBadge(run.status)}</TableCell>
-                    <TableCell className="font-mono font-medium">{run.assetKey}</TableCell>
-                    <TableCell className="text-muted-foreground text-sm">
-                      {formatDistanceToNow(new Date(run.startedAt), { addSuffix: true })}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground text-sm">
-                      {run.durationMs ? `${(run.durationMs / 1000).toFixed(1)}s` : '--'}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <button 
-                        onClick={() => setSelectedRun(run)}
-                        className="p-2 hover:bg-accent rounded-md transition-colors text-muted-foreground hover:text-foreground"
-                      >
-                        <ExternalLink className="size-4" />
-                      </button>
-                    </TableCell>
-                  </TableRow>
-                ))
+                rowVirtualizer.getVirtualItems().map((vRow) => {
+                  const run = runs![vRow.index];
+                  return (
+                    <TableRow key={run.id} className="absolute w-full flex items-center" style={{ height: '52px', transform: `translateY(${vRow.start}px)` }}>
+                      <TableCell className="flex-1">{getStatusBadge(run.status)}</TableCell>
+                      <TableCell className="flex-[2] font-mono text-xs">{run.assetKey}</TableCell>
+                      <TableCell className="flex-1 text-[10px] text-muted-foreground">{formatDistanceToNow(new Date(run.startedAt), { addSuffix: true })}</TableCell>
+                      <TableCell className="flex-1 text-[10px] text-muted-foreground">{run.durationMs ? `${(run.durationMs / 1000).toFixed(1)}s` : '--'}</TableCell>
+                      <TableCell className="flex-1 text-right pr-6"><button onClick={() => setSelectedRun(run)} className="p-1.5 hover:bg-accent rounded-md"><ExternalLink className="size-3.5" /></button></TableCell>
+                    </TableRow>
+                  );
+                })
               )}
             </TableBody>
           </Table>
-        </CardContent>
+        </div>
       </Card>
       <Dialog open={!!selectedRun} onOpenChange={(open) => !open && setSelectedRun(null)}>
         <DialogContent className="max-w-4xl h-[80vh] flex flex-col p-0">
-          <DialogHeader className="p-6 border-b">
-            <div className="flex items-center gap-4">
-               <DialogTitle className="font-mono text-lg">{selectedRun?.assetKey}</DialogTitle>
-               {selectedRun && getStatusBadge(selectedRun.status)}
-            </div>
-            <p className="text-xs text-muted-foreground font-mono mt-1">Run ID: {selectedRun?.id}</p>
-          </DialogHeader>
-          <div className="flex-1 p-6 overflow-hidden">
-            <RunLogViewer logs={selectedRun?.logs || []} />
-          </div>
+          <DialogHeader className="p-6 border-b"><DialogTitle className="font-mono">{selectedRun?.assetKey}</DialogTitle></DialogHeader>
+          <div className="flex-1 p-6 overflow-hidden"><RunLogViewer logs={selectedRun?.logs || []} /></div>
         </DialogContent>
       </Dialog>
     </div>

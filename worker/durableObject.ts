@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import type { Asset, Run, DashboardStats, RunStatus, LogEntry } from '@shared/types';
+import type { Asset, Run, DashboardStats, RunStatus, LogEntry, Schedule, PartitionMetadata } from '@shared/types';
 import { MOCK_ASSETS } from '@shared/mock-data';
 export class GlobalDurableObject extends DurableObject {
     private async getAssets(): Promise<Asset[]> {
@@ -13,6 +13,25 @@ export class GlobalDurableObject extends DurableObject {
     }
     async getAllAssets(): Promise<Asset[]> {
       return this.getAssets();
+    }
+    async updatePipeline(updatedAssets: Asset[]): Promise<Asset[]> {
+      await this.ctx.storage.put("assets_registry", updatedAssets);
+      return updatedAssets;
+    }
+    async updateAssetSchedule(assetId: string, schedule: Schedule): Promise<Asset> {
+      const assets = await this.getAssets();
+      const updated = assets.map(a => a.id === assetId ? { ...a, schedule } : a);
+      await this.ctx.storage.put("assets_registry", updated);
+      return updated.find(a => a.id === assetId)!;
+    }
+    async getAssetPartitions(assetId: string): Promise<PartitionMetadata[]> {
+      const days = ['2023-10-20', '2023-10-21', '2023-10-22', '2023-10-23', '2023-10-24'];
+      return days.map(d => ({
+        key: d,
+        status: Math.random() > 0.2 ? 'fresh' : 'stale',
+        lastMaterializedAt: new Date().toISOString(),
+        rowCount: Math.floor(Math.random() * 1000000)
+      }));
     }
     async getAssetDetails(id: string): Promise<{ asset: Asset, history: Run[] } | null> {
       const assets = await this.getAssets();
@@ -51,15 +70,12 @@ export class GlobalDurableObject extends DurableObject {
         status: 'running',
         startedAt: new Date().toISOString(),
         logs: [
-          { timestamp: new Date().toISOString(), level: 'INFO', message: `Initializing materialization for ${asset.key}` },
-          { timestamp: new Date().toISOString(), level: 'INFO', message: `Upstream check passed for: ${asset.upstreams.join(', ') || 'none'}` }
+          { timestamp: new Date().toISOString(), level: 'INFO', message: `Initializing materialization for ${asset.key}` }
         ]
       };
       const runs = await this.getRuns();
       await this.ctx.storage.put("runs_history", [newRun, ...runs].slice(0, 500));
-      const updatedAssets = assets.map(a => 
-        a.id === assetId ? { ...a, lastStatus: 'running' as RunStatus } : a
-      );
+      const updatedAssets = assets.map(a => a.id === assetId ? { ...a, lastStatus: 'running' as RunStatus } : a);
       await this.ctx.storage.put("assets_registry", updatedAssets);
       this.simulateExecution(runId, assetId);
       return newRun;
@@ -67,7 +83,6 @@ export class GlobalDurableObject extends DurableObject {
     async batchMaterialize(): Promise<string[]> {
       const assets = await this.getAssets();
       const runIds: string[] = [];
-      // Simple sequential trigger for demo purposes
       for (const asset of assets) {
         if (asset.lastStatus !== 'running') {
            const run = await this.triggerMaterialize(asset.id);
@@ -77,15 +92,9 @@ export class GlobalDurableObject extends DurableObject {
       return runIds;
     }
     private async simulateExecution(runId: string, assetId: string) {
-      const steps = [
-        "Validating schema constraints...",
-        "Allocating compute resources...",
-        "Executing transformation logic...",
-        "Writing results to parquet...",
-        "Updating catalog metadata..."
-      ];
+      const steps = ["Validating...", "Transforming...", "Writing..."];
       for (const step of steps) {
-        await new Promise(resolve => setTimeout(resolve, 800 + Math.random() * 1000));
+        await new Promise(resolve => setTimeout(resolve, 500));
         const runs = await this.getRuns();
         const run = runs.find(r => r.id === runId);
         if (run) {
@@ -95,25 +104,12 @@ export class GlobalDurableObject extends DurableObject {
       }
       const runs = await this.getRuns();
       const assets = await this.getAssets();
-      const isSuccess = Math.random() > 0.05; 
-      const status: RunStatus = isSuccess ? 'success' : 'failed';
+      const status: RunStatus = Math.random() > 0.1 ? 'success' : 'failed';
       const finishedAt = new Date().toISOString();
       const updatedRuns = runs.map(r => r.id === runId ? {
-        ...r,
-        status,
-        finishedAt,
-        durationMs: new Date(finishedAt).getTime() - new Date(r.startedAt).getTime(),
-        logs: [...(r.logs || []), { 
-          timestamp: finishedAt, 
-          level: isSuccess ? 'INFO' : 'ERROR', 
-          message: isSuccess ? "Materialization finished successfully." : "Execution failed: Worker timeout." 
-        }]
+        ...r, status, finishedAt, durationMs: Date.now() - new Date(r.startedAt).getTime()
       } : r);
-      const updatedAssets = assets.map(a => a.id === assetId ? {
-        ...a,
-        lastStatus: status,
-        lastMaterializedAt: finishedAt
-      } : a);
+      const updatedAssets = assets.map(a => a.id === assetId ? { ...a, lastStatus: status, lastMaterializedAt: finishedAt } : a);
       await this.ctx.storage.put("runs_history", updatedRuns);
       await this.ctx.storage.put("assets_registry", updatedAssets);
     }

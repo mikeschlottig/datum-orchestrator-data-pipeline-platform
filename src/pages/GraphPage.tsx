@@ -1,66 +1,50 @@
-import React, { useCallback, useState } from 'react';
-import { ReactFlow, Controls, Background, useNodesState, useEdgesState, Panel, NodeTypes, BackgroundVariant } from '@xyflow/react';
+import React, { useCallback, useState, useMemo, useEffect } from 'react';
+import { ReactFlow, Controls, Background, useNodesState, useEdgesState, Panel, NodeTypes, BackgroundVariant, MiniMap, Connection, addEdge } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getLayoutedElements } from '@/lib/graph-layout';
-import { Loader2, GitMerge, RefreshCw } from 'lucide-react';
+import { Loader2, GitMerge, RefreshCw, PenTool, Save, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { AssetNode } from '@/components/nodes/AssetNode';
 import { AssetDetailSheet } from '@/components/AssetDetailSheet';
+import { GraphPalette } from '@/components/GraphPalette';
 import { Asset, Run } from '@shared/types';
 import { toast } from 'sonner';
-const nodeTypes: NodeTypes = {
-  asset: AssetNode,
-};
+const nodeTypes: NodeTypes = { asset: AssetNode };
 export function GraphPage() {
   const queryClient = useQueryClient();
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
+  const [isAuthoring, setIsAuthoring] = useState(false);
   const { data: assets, isLoading, refetch, isFetching } = useQuery<Asset[]>({
     queryKey: ['assets'],
     queryFn: async () => {
       const res = await fetch('/api/assets');
       return (await res.json()).data;
     },
-    refetchInterval: 5000,
-  });
-  const { data: assetDetails } = useQuery<{asset: Asset, history: Run[]}>({
-    queryKey: ['asset-details', selectedAssetId],
-    queryFn: async () => {
-      if (!selectedAssetId) return null;
-      const res = await fetch(`/api/assets/${selectedAssetId}`);
-      return (await res.json()).data;
-    },
-    enabled: !!selectedAssetId,
+    refetchInterval: isAuthoring ? false : 5000,
   });
   const [nodes, setNodes, onNodesChange] = useNodesState([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState([]);
-  const materializeMutation = useMutation({
-    mutationFn: async (assetId: string) => {
-      const res = await fetch('/api/materialize', {
+  const pipelineUpdateMutation = useMutation({
+    mutationFn: async (updatedAssets: Asset[]) => {
+      const res = await fetch('/api/pipeline/update', {
         method: 'POST',
-        body: JSON.stringify({ assetId }),
-        headers: { 'Content-Type': 'application/json' }
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ assets: updatedAssets })
       });
       return res.json();
     },
     onSuccess: () => {
-      toast.success('Materialization triggered');
+      toast.success('Pipeline configuration saved');
+      setIsAuthoring(false);
       queryClient.invalidateQueries({ queryKey: ['assets'] });
     }
   });
-  const materializeAllMutation = useMutation({
-    mutationFn: async () => {
-      const res = await fetch('/api/materialize/all', { method: 'POST' });
-      return res.json();
-    },
-    onSuccess: (data) => {
-      toast.success(data.data.message || 'Batch materialization triggered');
-      queryClient.invalidateQueries({ queryKey: ['assets'] });
-      queryClient.invalidateQueries({ queryKey: ['runs'] });
-    }
-  });
-  React.useEffect(() => {
-    if (assets) {
+  const onConnect = useCallback((params: Connection) => {
+    setEdges((eds) => addEdge({ ...params, animated: true, style: { strokeWidth: 2 } }, eds));
+  }, [setEdges]);
+  useEffect(() => {
+    if (assets && !isAuthoring) {
       const rfNodes = assets.map((asset) => ({
         id: asset.id,
         type: 'asset',
@@ -68,9 +52,9 @@ export function GraphPage() {
           label: asset.key,
           group: asset.group,
           status: asset.lastStatus,
-          onMaterialize: () => materializeMutation.mutate(asset.id)
+          onMaterialize: () => {}
         },
-        position: { x: 0, y: 0 },
+        position: asset.position || { x: 0, y: 0 },
       }));
       const rfEdges = assets.flatMap((asset) =>
         asset.upstreams.map((upstreamId) => ({
@@ -85,48 +69,57 @@ export function GraphPage() {
       setNodes(layoutedNodes);
       setEdges(layoutedEdges);
     }
-  }, [assets, setNodes, setEdges, materializeMutation]);
-  const onNodeClick = useCallback((_: any, node: any) => {
-    setSelectedAssetId(node.id);
-  }, []);
-  if (isLoading) {
-    return (
-      <div className="flex-1 flex items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
-      </div>
-    );
-  }
+  }, [assets, isAuthoring, setNodes, setEdges]);
+  const handleSave = () => {
+    if (!assets) return;
+    const updatedAssets = assets.map(asset => {
+      const node = nodes.find(n => n.id === asset.id);
+      const upstreams = edges.filter(e => e.target === asset.id).map(e => e.source);
+      return { ...asset, position: node?.position, upstreams };
+    });
+    pipelineUpdateMutation.mutate(updatedAssets);
+  };
+  if (isLoading) return <div className="flex-1 flex items-center justify-center"><Loader2 className="h-8 w-8 animate-spin" /></div>;
   return (
-    <div className="flex-1 w-full h-full relative">
-      <ReactFlow
-        nodes={nodes}
-        edges={edges}
-        nodeTypes={nodeTypes}
-        onNodesChange={onNodesChange}
-        onEdgesChange={onEdgesChange}
-        onNodeClick={onNodeClick}
-        fitView
-        minZoom={0.1}
-        maxZoom={1.5}
-      >
-        <Background color="hsl(var(--muted-foreground))" gap={24} size={1} variant={BackgroundVariant.Dots} />
-        <Controls />
-        <Panel position="top-right" className="flex gap-2 bg-background/80 backdrop-blur p-2 rounded-lg border shadow-sm">
-          <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>
-            {isFetching ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <RefreshCw className="h-4 w-4 mr-2" />}
-            Sync
-          </Button>
-          <Button size="sm" onClick={() => materializeAllMutation.mutate()} disabled={materializeAllMutation.isPending}>
-            {materializeAllMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <GitMerge className="h-4 w-4 mr-2" />}
-            Materialize All
-          </Button>
-        </Panel>
-      </ReactFlow>
-      <AssetDetailSheet 
-        open={!!selectedAssetId} 
+    <div className="flex-1 w-full h-full relative flex overflow-hidden">
+      {isAuthoring && <GraphPalette />}
+      <div className="flex-1 relative">
+        <ReactFlow
+          nodes={nodes}
+          edges={edges}
+          nodeTypes={nodeTypes}
+          onNodesChange={onNodesChange}
+          onEdgesChange={onEdgesChange}
+          onConnect={isAuthoring ? onConnect : undefined}
+          onNodeClick={(_, node) => setSelectedAssetId(node.id)}
+          fitView
+        >
+          <Background color="hsl(var(--muted-foreground))" variant={BackgroundVariant.Dots} />
+          <MiniMap className="bg-background border rounded-lg" zoomable pannable />
+          <Controls />
+          <Panel position="top-right" className="flex gap-2 bg-background/80 backdrop-blur p-2 rounded-lg border shadow-sm">
+            <Button variant="outline" size="sm" onClick={() => setIsAuthoring(!isAuthoring)}>
+              {isAuthoring ? <Save className="size-4 mr-2" /> : <PenTool className="size-4 mr-2" />}
+              {isAuthoring ? 'Exit Editor' : 'Edit Pipeline'}
+            </Button>
+            {isAuthoring && (
+              <Button size="sm" onClick={handleSave} disabled={pipelineUpdateMutation.isPending}>
+                <Save className="size-4 mr-2" /> Save Changes
+              </Button>
+            )}
+            {!isAuthoring && (
+              <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>
+                <RefreshCw className={`size-4 mr-2 ${isFetching ? 'animate-spin' : ''}`} /> Sync
+              </Button>
+            )}
+          </Panel>
+        </ReactFlow>
+      </div>
+      <AssetDetailSheet
+        open={!!selectedAssetId}
         onOpenChange={(open) => !open && setSelectedAssetId(null)}
-        asset={assetDetails?.asset ?? null}
-        history={assetDetails?.history ?? []}
+        asset={assets?.find(a => a.id === selectedAssetId) || null}
+        history={[]}
       />
     </div>
   );
