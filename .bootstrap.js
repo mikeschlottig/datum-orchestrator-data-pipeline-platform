@@ -81,7 +81,8 @@ function runSetupCommands() {
     "bun add reactflow@^11.11.4",
     "bun add dagre@^0.8.5",
     "bun install @xyflow/react dagre",
-    "bun add @tanstack/react-virtual"
+    "bun add @tanstack/react-virtual",
+    "bun install @monaco-editor/react"
 ];
     
     if (commands.length === 0) {
