@@ -1,6 +1,6 @@
 # Datum Orchestrator
 
-[cloudflarebutton]
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/mikeschlottig/datum-orchestrator-data-pipeline-platform)
 
 A modern full-stack application built on Cloudflare Workers, featuring a React frontend with shadcn/ui components, Hono backend API, and Durable Objects for stateful persistence. This template provides a production-ready foundation for scalable web apps with seamless edge deployment.
 
@@ -94,7 +94,7 @@ Deploy to Cloudflare Workers/Pages:
 
 This deploys the Worker (with assets) to your default Cloudflare account.
 
-[cloudflarebutton]
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/mikeschlottig/datum-orchestrator-data-pipeline-platform)
 
 **Configuration**: Edit `wrangler.jsonc` for custom bindings, environments, or Durable Object migrations.
 
