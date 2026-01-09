@@ -80,7 +80,8 @@ function runSetupCommands() {
     const commands = [
     "bun add reactflow@^11.11.4",
     "bun add dagre@^0.8.5",
-    "bun install @xyflow/react dagre"
+    "bun install @xyflow/react dagre",
+    "bun add @tanstack/react-virtual"
 ];
     
     if (commands.length === 0) {
