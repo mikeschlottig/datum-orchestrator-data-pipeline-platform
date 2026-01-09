@@ -14,11 +14,13 @@ import '@/index.css'
 import { HomePage } from '@/pages/HomePage'
 import { GraphPage } from '@/pages/GraphPage'
 import { AssetsPage } from '@/pages/AssetsPage'
+import { RunsPage } from '@/pages/RunsPage'
 import { AppLayout } from '@/components/layout/AppLayout'
+import { Toaster } from "@/components/ui/sonner";
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 1000 * 60 * 5,
+      staleTime: 1000 * 5,
       retry: 1,
     },
   },
@@ -41,7 +43,7 @@ const router = createBrowserRouter([
   },
   {
     path: "/runs",
-    element: <AppLayout container><div className="text-muted-foreground">Run History - Coming Soon in Phase 2</div></AppLayout>,
+    element: <AppLayout container><RunsPage /></AppLayout>,
     errorElement: <RouteErrorBoundary />,
   },
 ]);
@@ -50,6 +52,7 @@ createRoot(document.getElementById('root')!).render(
     <QueryClientProvider client={queryClient}>
       <ErrorBoundary>
         <RouterProvider router={router} />
+        <Toaster position="bottom-right" theme="dark" />
       </ErrorBoundary>
     </QueryClientProvider>
   </StrictMode>,

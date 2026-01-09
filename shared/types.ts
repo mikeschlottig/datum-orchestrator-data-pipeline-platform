@@ -7,10 +7,12 @@ export interface Asset {
   upstreams: string[];
   lastStatus?: RunStatus;
   lastMaterializedAt?: string;
+  executionHistory?: string[]; // IDs of recent runs
 }
 export interface Run {
   id: string;
   assetId: string;
+  assetKey: string;
   status: RunStatus;
   startedAt: string;
   finishedAt?: string;
@@ -26,4 +28,5 @@ export interface DashboardStats {
   totalAssets: number;
   healthyAssets: number;
   recentFailures: number;
+  activeRuns: number;
 }
