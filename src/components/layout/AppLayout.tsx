@@ -4,7 +4,6 @@ import { AppSidebar } from "@/components/app-sidebar";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { cn } from "@/lib/utils";
 import { GlobalErrorModal } from "@/components/GlobalErrorModal";
-import { useQueryClient } from "@tanstack/react-query";
 type AppLayoutProps = {
   children: React.ReactNode;
   container?: boolean;
@@ -19,11 +18,10 @@ export function AppLayout({
   className,
   contentClassName
 }: AppLayoutProps): JSX.Element {
-  const queryClient = useQueryClient();
   const [globalError, setGlobalError] = useState<Error | null>(null);
   const handleRetry = () => {
-    queryClient.invalidateQueries();
-    setGlobalError(null);
+    // Robust page-level refresh instead of useQueryClient which triggers context errors
+    window.location.reload();
   };
   return (
     <SidebarProvider defaultOpen={true}>
@@ -42,7 +40,11 @@ export function AppLayout({
         )}>
           {children}
         </main>
-        <GlobalErrorModal error={globalError} onClear={() => setGlobalError(null)} onRetry={handleRetry} />
+        <GlobalErrorModal 
+          error={globalError} 
+          onClear={() => setGlobalError(null)} 
+          onRetry={handleRetry} 
+        />
       </SidebarInset>
     </SidebarProvider>
   );

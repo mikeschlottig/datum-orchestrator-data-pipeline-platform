@@ -1,30 +1,46 @@
-import React, { useCallback, useState, useMemo, useEffect } from 'react';
+import React, { useCallback, useState, useEffect } from 'react';
 import { ReactFlow, Controls, Background, useNodesState, useEdgesState, Panel, NodeTypes, BackgroundVariant, MiniMap, Connection, addEdge } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getLayoutedElements } from '@/lib/graph-layout';
-import { Loader2, GitMerge, RefreshCw, PenTool, Save, Plus } from 'lucide-react';
+import { Loader2, RefreshCw, PenTool, Save } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { AssetNode } from '@/components/nodes/AssetNode';
 import { AssetDetailSheet } from '@/components/AssetDetailSheet';
 import { GraphPalette } from '@/components/GraphPalette';
-import { Asset, Run } from '@shared/types';
+import { Asset } from '@shared/types';
 import { toast } from 'sonner';
 const nodeTypes: NodeTypes = { asset: AssetNode };
 export function GraphPage() {
   const queryClient = useQueryClient();
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
   const [isAuthoring, setIsAuthoring] = useState(false);
-  const { data: assets, isLoading, refetch, isFetching } = useQuery<Asset[]>({
+  const { data: assets = [], isLoading, refetch, isFetching } = useQuery<Asset[]>({
     queryKey: ['assets'],
     queryFn: async () => {
       const res = await fetch('/api/assets');
-      return (await res.json()).data;
+      const json = await res.json();
+      if (!json.success) throw new Error(json.error || 'Failed to fetch assets');
+      return json.data || [];
     },
     refetchInterval: isAuthoring ? false : 5000,
   });
   const [nodes, setNodes, onNodesChange] = useNodesState([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState([]);
+  const materializeMutation = useMutation({
+    mutationFn: async (assetId: string) => {
+      const res = await fetch('/api/materialize', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ assetId })
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      toast.success('Materialization triggered');
+      queryClient.invalidateQueries({ queryKey: ['assets'] });
+    }
+  });
   const pipelineUpdateMutation = useMutation({
     mutationFn: async (updatedAssets: Asset[]) => {
       const res = await fetch('/api/pipeline/update', {
@@ -44,7 +60,7 @@ export function GraphPage() {
     setEdges((eds) => addEdge({ ...params, animated: true, style: { strokeWidth: 2 } }, eds));
   }, [setEdges]);
   useEffect(() => {
-    if (assets && !isAuthoring) {
+    if (assets.length > 0 && !isAuthoring) {
       const rfNodes = assets.map((asset) => ({
         id: asset.id,
         type: 'asset',
@@ -52,7 +68,7 @@ export function GraphPage() {
           label: asset.key,
           group: asset.group,
           status: asset.lastStatus,
-          onMaterialize: () => {}
+          onMaterialize: () => materializeMutation.mutate(asset.id)
         },
         position: asset.position || { x: 0, y: 0 },
       }));
@@ -79,7 +95,13 @@ export function GraphPage() {
     });
     pipelineUpdateMutation.mutate(updatedAssets);
   };
-  if (isLoading) return <div className="flex-1 flex items-center justify-center"><Loader2 className="h-8 w-8 animate-spin" /></div>;
+  if (isLoading) {
+    return (
+      <div className="flex-1 flex items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
   return (
     <div className="flex-1 w-full h-full relative flex overflow-hidden">
       {isAuthoring && <GraphPalette />}
@@ -99,12 +121,13 @@ export function GraphPage() {
           <Controls />
           <Panel position="top-right" className="flex gap-2 bg-background/80 backdrop-blur p-2 rounded-lg border shadow-sm">
             <Button variant="outline" size="sm" onClick={() => setIsAuthoring(!isAuthoring)}>
-              {isAuthoring ? <Save className="size-4 mr-2" /> : <PenTool className="size-4 mr-2" />}
+              {isAuthoring ? <PenTool className="size-4 mr-2" /> : <PenTool className="size-4 mr-2" />}
               {isAuthoring ? 'Exit Editor' : 'Edit Pipeline'}
             </Button>
             {isAuthoring && (
               <Button size="sm" onClick={handleSave} disabled={pipelineUpdateMutation.isPending}>
-                <Save className="size-4 mr-2" /> Save Changes
+                {pipelineUpdateMutation.isPending ? <Loader2 className="size-4 mr-2 animate-spin" /> : <Save className="size-4 mr-2" />}
+                Save Changes
               </Button>
             )}
             {!isAuthoring && (
