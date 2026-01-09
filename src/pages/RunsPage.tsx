@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -51,35 +51,37 @@ export function RunsPage() {
           <CardTitle className="text-sm font-medium flex items-center gap-2"><History className="size-4" /> Materialization History</CardTitle>
         </CardHeader>
         <div ref={parentRef} className="h-[600px] overflow-auto relative">
-          <Table>
-            <TableHeader className="sticky top-0 bg-card z-10">
-              <TableRow>
-                <TableHead>Status</TableHead>
-                <TableHead>Asset Key</TableHead>
-                <TableHead>Started</TableHead>
-                <TableHead>Duration</TableHead>
-                <TableHead className="text-right pr-6">Logs</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody style={{ height: `${rowVirtualizer.getTotalSize()}px`, position: 'relative' }}>
-              {isLoading ? (
-                <div className="p-10 text-center"><Loader2 className="animate-spin mx-auto" /></div>
-              ) : (
-                rowVirtualizer.getVirtualItems().map((vRow) => {
-                  const run = runs![vRow.index];
-                  return (
-                    <TableRow key={run.id} className="absolute w-full flex items-center" style={{ height: '52px', transform: `translateY(${vRow.start}px)` }}>
-                      <TableCell className="flex-1">{getStatusBadge(run.status)}</TableCell>
-                      <TableCell className="flex-[2] font-mono text-xs">{run.assetKey}</TableCell>
-                      <TableCell className="flex-1 text-[10px] text-muted-foreground">{formatDistanceToNow(new Date(run.startedAt), { addSuffix: true })}</TableCell>
-                      <TableCell className="flex-1 text-[10px] text-muted-foreground">{run.durationMs ? `${(run.durationMs / 1000).toFixed(1)}s` : '--'}</TableCell>
-                      <TableCell className="flex-1 text-right pr-6"><button onClick={() => setSelectedRun(run)} className="p-1.5 hover:bg-accent rounded-md"><ExternalLink className="size-3.5" /></button></TableCell>
-                    </TableRow>
-                  );
-                })
-              )}
-            </TableBody>
-          </Table>
+          <div className="sticky top-0 bg-card z-10 border-b">
+            <div className="flex w-full">
+              <div className="w-24 px-4 py-3.5 text-sm font-medium text-muted-foreground">Status</div>
+              <div className="flex-[2] px-4 py-3.5 text-sm font-medium text-muted-foreground">Asset Key</div>
+              <div className="flex-1 px-4 py-3.5 text-sm font-medium text-muted-foreground">Started</div>
+              <div className="flex-1 px-4 py-3.5 text-sm font-medium text-muted-foreground">Duration</div>
+              <div className="flex-1 px-4 py-3.5 text-sm font-medium text-right pr-6 text-muted-foreground">Logs</div>
+            </div>
+          </div>
+          <div style={{ height: `${rowVirtualizer.getTotalSize()}px`, position: 'relative' }}>
+            {isLoading ? (
+              <div className="p-10 text-center"><Loader2 className="animate-spin mx-auto" /></div>
+            ) : (
+              rowVirtualizer.getVirtualItems().map((vRow) => {
+                const run = runs![vRow.index];
+                return (
+                  <div
+                    key={run.id}
+                    className="absolute w-full flex items-center border-b border-border/50 hover:bg-muted/50 transition-colors"
+                    style={{ height: '52px', transform: `translateY(${vRow.start}px)` }}
+                  >
+                    <div className="flex-1 px-4 py-3.5 text-sm font-medium">{getStatusBadge(run.status)}</div>
+                    <div className="flex-[2] px-4 py-3.5 text-sm font-mono text-xs">{run.assetKey}</div>
+                    <div className="flex-1 px-4 py-3.5 text-sm text-[10px] text-muted-foreground">{formatDistanceToNow(new Date(run.startedAt), { addSuffix: true })}</div>
+                    <div className="flex-1 px-4 py-3.5 text-sm text-[10px] text-muted-foreground">{run.durationMs ? `${(run.durationMs / 1000).toFixed(1)}s` : '--'}</div>
+                    <div className="flex-1 px-4 py-3.5 text-sm text-right pr-6"><button onClick={() => setSelectedRun(run)} className="p-1.5 hover:bg-accent rounded-md"><ExternalLink className="size-3.5" /></button></div>
+                  </div>
+                );
+              })
+            )}
+          </div>
         </div>
       </Card>
       <Dialog open={!!selectedRun} onOpenChange={(open) => !open && setSelectedRun(null)}>

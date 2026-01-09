@@ -1,10 +1,9 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { Search, Filter, Database, ArrowRight, Clock } from 'lucide-react';
-import { Asset, Run } from '@shared/types';
+import { Search, Database, ArrowRight, Clock } from 'lucide-react';
+import { Asset } from '@shared/types';
 import { AssetDetailSheet } from '@/components/AssetDetailSheet';
 import { useVirtualizer } from '@tanstack/react-virtual';
 export function AssetsPage() {
@@ -15,7 +14,9 @@ export function AssetsPage() {
     queryKey: ['assets'],
     queryFn: async () => {
       const res = await fetch('/api/assets');
-      return (await res.json()).data;
+      const json = await res.json();
+      if (!json.success) throw new Error('Failed to fetch assets');
+      return json.data ?? [];
     }
   });
   useEffect(() => {
@@ -46,49 +47,51 @@ export function AssetsPage() {
         </div>
       </div>
       <div ref={parentRef} className="rounded-md border bg-card h-[600px] overflow-auto relative">
-        <Table>
-          <TableHeader className="sticky top-0 bg-card z-10">
-            <TableRow>
-              <TableHead className="w-[300px]">Asset Key</TableHead>
-              <TableHead>Group</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Freshness</TableHead>
-              <TableHead className="text-right">Action</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody style={{ height: `${rowVirtualizer.getTotalSize()}px`, position: 'relative' }}>
-            {isLoading ? (
-              <TableRow><TableCell colSpan={5} className="h-24 text-center">Loading assets...</TableCell></TableRow>
-            ) : filteredAssets.length === 0 ? (
-              <TableRow><TableCell colSpan={5} className="h-24 text-center">No assets found.</TableCell></TableRow>
-            ) : (
-              rowVirtualizer.getVirtualItems().map((virtualRow) => {
-                const asset = filteredAssets[virtualRow.index];
-                return (
-                  <TableRow
-                    key={asset.id}
-                    className="hover:bg-muted/50 transition-colors cursor-pointer absolute w-full"
-                    style={{ height: '64px', transform: `translateY(${virtualRow.start}px)` }}
-                    onClick={() => setSelectedAssetId(asset.id)}
-                  >
-                    <TableCell className="font-mono font-medium flex items-center gap-2 h-full"><Database className="h-4 w-4 text-muted-foreground" /> {asset.key}</TableCell>
-                    <TableCell><Badge variant="secondary">{asset.group}</Badge></TableCell>
-                    <TableCell>
-                      <div className="flex items-center gap-1.5">
-                        <div className={`size-1.5 rounded-full ${asset.lastStatus === 'success' ? 'bg-emerald-500' : 'bg-destructive'}`} />
-                        <span className="text-xs">{asset.lastStatus || 'untracked'}</span>
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex items-center gap-2 text-xs text-muted-foreground"><Clock className="size-3" /> Fresh</div>
-                    </TableCell>
-                    <TableCell className="text-right"><button className="text-primary hover:underline text-sm font-medium inline-flex items-center gap-1">Details <ArrowRight className="h-3 w-3" /></button></TableCell>
-                  </TableRow>
-                );
-              })
-            )}
-          </TableBody>
-        </Table>
+        <div className="border-b">
+          <div className="sticky top-0 bg-card z-10 grid grid-cols-[300px_1fr_120px_120px_auto] border-b">
+            <div className="w-[300px] px-4 py-3.5 font-medium">Asset Key</div>
+            <div className="px-4 py-3.5 font-medium">Group</div>
+            <div className="px-4 py-3.5 font-medium">Status</div>
+            <div className="px-4 py-3.5 font-medium">Freshness</div>
+            <div className="text-right px-4 py-3.5 font-medium">Action</div>
+          </div>
+        </div>
+        <div style={{ height: `${rowVirtualizer.getTotalSize()}px`, position: 'relative' }}>
+          {isLoading ? (
+            <div className="absolute inset-0 flex items-center justify-center h-24 text-center text-muted-foreground">
+              Loading assets...
+            </div>
+          ) : filteredAssets.length === 0 ? (
+            <div className="absolute inset-0 flex items-center justify-center h-24 text-center text-muted-foreground">
+              No assets found.
+            </div>
+          ) : (
+            rowVirtualizer.getVirtualItems().map((virtualRow) => {
+              const asset = filteredAssets[virtualRow.index];
+              return (
+                <div
+                  key={asset.id}
+                  className="hover:bg-muted/50 transition-colors cursor-pointer border-b grid grid-cols-[300px_1fr_120px_120px_auto] absolute w-full h-[64px] [&>div]:px-4 [&>div]:py-3.5"
+                  style={{ transform: `translateY(${virtualRow.start}px)` }}
+                  onClick={() => setSelectedAssetId(asset.id)}
+                >
+                  <div className="font-mono font-medium flex items-center gap-2"><Database className="h-4 w-4 text-muted-foreground" /> {asset.key}</div>
+                  <div><Badge variant="secondary">{asset.group}</Badge></div>
+                  <div>
+                    <div className="flex items-center gap-1.5">
+                      <div className={`size-1.5 rounded-full ${asset.lastStatus === 'success' ? 'bg-emerald-500' : 'bg-destructive'}`} />
+                      <span className="text-xs">{asset.lastStatus || 'untracked'}</span>
+                    </div>
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2 text-xs text-muted-foreground"><Clock className="size-3" /> Fresh</div>
+                  </div>
+                  <div className="text-right flex justify-end"><button className="text-primary hover:underline text-sm font-medium inline-flex items-center gap-1">Details <ArrowRight className="h-3 w-3" /></button></div>
+                </div>
+              );
+            })
+          )}
+        </div>
       </div>
       <AssetDetailSheet open={!!selectedAssetId} onOpenChange={(open) => !open && setSelectedAssetId(null)} asset={assets?.find(a => a.id === selectedAssetId) || null} history={[]} />
     </div>

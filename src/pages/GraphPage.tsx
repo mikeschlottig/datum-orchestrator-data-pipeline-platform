@@ -1,4 +1,4 @@
-import React, { useCallback, useState, useEffect } from 'react';
+import React, { useCallback, useState, useEffect, useRef, useMemo } from 'react';
 import { ReactFlow, Controls, Background, useNodesState, useEdgesState, Panel, NodeTypes, BackgroundVariant, MiniMap, Connection, addEdge } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -10,11 +10,14 @@ import { AssetDetailSheet } from '@/components/AssetDetailSheet';
 import { GraphPalette } from '@/components/GraphPalette';
 import { Asset } from '@shared/types';
 import { toast } from 'sonner';
+import type { Node, ReactFlowInstance } from '@xyflow/react';
 const nodeTypes: NodeTypes = { asset: AssetNode };
 export function GraphPage() {
   const queryClient = useQueryClient();
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
   const [isAuthoring, setIsAuthoring] = useState(false);
+  const reactFlowWrapper = useRef<HTMLDivElement>(null);
+  const reactFlowRef = useRef<ReactFlowInstance>(null);
   const { data: assets = [], isLoading, refetch, isFetching } = useQuery<Asset[]>({
     queryKey: ['assets'],
     queryFn: async () => {
@@ -58,7 +61,36 @@ export function GraphPage() {
   });
   const onConnect = useCallback((params: Connection) => {
     setEdges((eds) => addEdge({ ...params, animated: true, style: { strokeWidth: 2 } }, eds));
-  }, [setEdges]);
+  }, []);
+
+  const onDragOver = useCallback((event: React.DragEvent) => {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+  }, []);
+
+  const onDrop = useCallback((event: React.DragEvent) => {
+    if (!isAuthoring) return;
+    event.preventDefault();
+    const type = event.dataTransfer.getData('application/reactflow').toString();
+    const position = reactFlowRef.current?.screenToFlowPosition({
+      x: event.clientX,
+      y: event.clientY,
+    });
+    if (!position) return;
+    const newNode: Node = {
+      id: crypto.randomUUID(),
+      type: 'asset',
+      position,
+      data: {
+        label: `${type} Asset`,
+        group: type.toLowerCase(),
+        status: 'idle' as const,
+        lastStatus: undefined,
+        onMaterialize: () => {},
+      },
+    };
+    setNodes((nds) => nds.concat(newNode));
+  }, [setNodes, isAuthoring]);
   useEffect(() => {
     if (assets.length > 0 && !isAuthoring) {
       const rfNodes = assets.map((asset) => ({
@@ -85,15 +117,32 @@ export function GraphPage() {
       setNodes(layoutedNodes);
       setEdges(layoutedEdges);
     }
-  }, [assets, isAuthoring, setNodes, setEdges]);
-  const handleSave = () => {
-    if (!assets) return;
-    const updatedAssets = assets.map(asset => {
+  }, [assets, isAuthoring, materializeMutation]);
+  const allAssets = useMemo(() => {
+    if (!assets) return [];
+    const serverAssets = assets.map(asset => {
       const node = nodes.find(n => n.id === asset.id);
       const upstreams = edges.filter(e => e.target === asset.id).map(e => e.source);
       return { ...asset, position: node?.position, upstreams };
     });
-    pipelineUpdateMutation.mutate(updatedAssets);
+    const newAssets = nodes
+      .filter(n => !assets.some(a => a.id === n.id))
+      .map(node => ({
+        id: node.id,
+        key: node.data.label,
+        group: node.data.group,
+        description: 'Drag-dropped asset...',
+        upstreams: edges.filter(e => e.target === node.id).map(e => e.source),
+        position: node.position || { x: 0, y: 0 },
+        lastStatus: undefined,
+        lastRun: undefined,
+        history: [],
+      } as Asset));
+    return [...serverAssets, ...newAssets];
+  }, [assets, nodes, edges]);
+
+  const handleSave = () => {
+    pipelineUpdateMutation.mutate(allAssets);
   };
   if (isLoading) {
     return (
@@ -105,8 +154,9 @@ export function GraphPage() {
   return (
     <div className="flex-1 w-full h-full relative flex overflow-hidden">
       {isAuthoring && <GraphPalette />}
-      <div className="flex-1 relative">
+      <div ref={reactFlowWrapper} className="flex-1 relative" onDragOver={onDragOver} onDrop={onDrop}>
         <ReactFlow
+          ref={reactFlowRef}
           nodes={nodes}
           edges={edges}
           nodeTypes={nodeTypes}

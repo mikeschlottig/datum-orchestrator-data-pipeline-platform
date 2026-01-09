@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { cn } from '@/lib/utils';
 import { Run, DashboardStats } from '@shared/types';
 import { formatDistanceToNow } from 'date-fns';
 export function HomePage() {
@@ -27,7 +28,8 @@ export function HomePage() {
     queryFn: async () => {
       const res = await fetch('/api/runs');
       const json = await res.json();
-      return json.data;
+      if (!json.success) throw new Error(json.error);
+      return json.data ?? [];
     },
     refetchInterval: 5000
   });
@@ -113,7 +115,4 @@ export function HomePage() {
       </div>
     </div>
   );
-}
-function cn(...inputs: any[]) {
-  return inputs.filter(Boolean).join(' ');
 }
