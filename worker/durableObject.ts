@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import type { Asset, Run, DashboardStats, RunStatus } from '@shared/types';
+import type { Asset, Run, DashboardStats, RunStatus, LogEntry } from '@shared/types';
 import { MOCK_ASSETS } from '@shared/mock-data';
 export class GlobalDurableObject extends DurableObject {
     private async getAssets(): Promise<Asset[]> {
@@ -13,6 +13,14 @@ export class GlobalDurableObject extends DurableObject {
     }
     async getAllAssets(): Promise<Asset[]> {
       return this.getAssets();
+    }
+    async getAssetDetails(id: string): Promise<{ asset: Asset, history: Run[] } | null> {
+      const assets = await this.getAssets();
+      const asset = assets.find(a => a.id === id);
+      if (!asset) return null;
+      const runs = await this.getRuns();
+      const history = runs.filter(r => r.assetId === id).slice(0, 10);
+      return { asset, history };
     }
     async getStats(): Promise<DashboardStats> {
       const assets = await this.getAssets();
@@ -42,36 +50,64 @@ export class GlobalDurableObject extends DurableObject {
         assetKey: asset.key,
         status: 'running',
         startedAt: new Date().toISOString(),
-        logs: [`Starting materialization for ${asset.key}...`, `Checking upstreams: ${asset.upstreams.join(', ')}`]
+        logs: [
+          { timestamp: new Date().toISOString(), level: 'INFO', message: `Initializing materialization for ${asset.key}` },
+          { timestamp: new Date().toISOString(), level: 'INFO', message: `Upstream check passed for: ${asset.upstreams.join(', ') || 'none'}` }
+        ]
       };
-      // Atomic storage update for Run
       const runs = await this.getRuns();
-      await this.ctx.storage.put("runs_history", [newRun, ...runs].slice(0, 100));
-      // Update Asset state
+      await this.ctx.storage.put("runs_history", [newRun, ...runs].slice(0, 500));
       const updatedAssets = assets.map(a => 
         a.id === assetId ? { ...a, lastStatus: 'running' as RunStatus } : a
       );
       await this.ctx.storage.put("assets_registry", updatedAssets);
-      // Simulate completion in background (Durable Objects keep running for a bit)
       this.simulateExecution(runId, assetId);
       return newRun;
     }
+    async batchMaterialize(): Promise<string[]> {
+      const assets = await this.getAssets();
+      const runIds: string[] = [];
+      // Simple sequential trigger for demo purposes
+      for (const asset of assets) {
+        if (asset.lastStatus !== 'running') {
+           const run = await this.triggerMaterialize(asset.id);
+           runIds.push(run.id);
+        }
+      }
+      return runIds;
+    }
     private async simulateExecution(runId: string, assetId: string) {
-      // Small delay to simulate work
-      await new Promise(resolve => setTimeout(resolve, 3000));
+      const steps = [
+        "Validating schema constraints...",
+        "Allocating compute resources...",
+        "Executing transformation logic...",
+        "Writing results to parquet...",
+        "Updating catalog metadata..."
+      ];
+      for (const step of steps) {
+        await new Promise(resolve => setTimeout(resolve, 800 + Math.random() * 1000));
+        const runs = await this.getRuns();
+        const run = runs.find(r => r.id === runId);
+        if (run) {
+           run.logs?.push({ timestamp: new Date().toISOString(), level: 'INFO', message: step });
+           await this.ctx.storage.put("runs_history", runs);
+        }
+      }
       const runs = await this.getRuns();
       const assets = await this.getAssets();
-      const isSuccess = Math.random() > 0.1; // 90% success rate
+      const isSuccess = Math.random() > 0.05; 
       const status: RunStatus = isSuccess ? 'success' : 'failed';
       const finishedAt = new Date().toISOString();
-      const start = new Date(runs.find(r => r.id === runId)?.startedAt || finishedAt).getTime();
-      const duration = new Date(finishedAt).getTime() - start;
       const updatedRuns = runs.map(r => r.id === runId ? {
         ...r,
         status,
         finishedAt,
-        durationMs: duration,
-        logs: [...(r.logs || []), isSuccess ? "Materialization complete." : "Error: Connection timed out."]
+        durationMs: new Date(finishedAt).getTime() - new Date(r.startedAt).getTime(),
+        logs: [...(r.logs || []), { 
+          timestamp: finishedAt, 
+          level: isSuccess ? 'INFO' : 'ERROR', 
+          message: isSuccess ? "Materialization finished successfully." : "Execution failed: Worker timeout." 
+        }]
       } : r);
       const updatedAssets = assets.map(a => a.id === assetId ? {
         ...a,

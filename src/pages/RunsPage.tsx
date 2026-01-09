@@ -1,24 +1,28 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { 
-  Table, 
-  TableBody, 
-  TableCell, 
-  TableHead, 
-  TableHeader, 
-  TableRow 
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow
 } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Loader2, History, Clock, FileText, CheckCircle2, AlertCircle, PlayCircle } from 'lucide-react';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Loader2, History, ExternalLink } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 import { Run } from '@shared/types';
+import { RunLogViewer } from '@/components/RunLogViewer';
 export function RunsPage() {
+  const [selectedRun, setSelectedRun] = useState<Run | null>(null);
   const { data: runs, isLoading } = useQuery<Run[]>({
     queryKey: ['runs'],
     queryFn: async () => {
       const res = await fetch('/api/runs');
-      return (await res.json()).data;
+      const json = await res.json();
+      return json.data ?? [];
     },
     refetchInterval: 5000,
   });
@@ -36,13 +40,15 @@ export function RunsPage() {
   };
   if (isLoading) {
     return (
-      <div className="flex-1 flex items-center justify-center h-96">
-        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 md:py-10">
+        <div className="flex items-center justify-center h-96">
+          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+        </div>
       </div>
     );
   }
   return (
-    <div className="space-y-6">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 md:py-10 space-y-6">
       <div className="flex flex-col gap-2">
         <h1 className="text-3xl font-bold tracking-tight">Run History</h1>
         <p className="text-muted-foreground">Monitor execution timeline and diagnostic logs for all assets.</p>
@@ -62,19 +68,19 @@ export function RunsPage() {
                 <TableHead>Asset Key</TableHead>
                 <TableHead>Started</TableHead>
                 <TableHead>Duration</TableHead>
-                <TableHead className="text-right">Run ID</TableHead>
+                <TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {runs?.length === 0 ? (
+              {(!runs || runs.length === 0) ? (
                 <TableRow>
-                  <TableCell colSpan={5} className="h-24 text-center text-muted-foreground">
+                  <TableCell colSpan={5} className="h-24 text-center text-muted-foreground italic">
                     No execution history found.
                   </TableCell>
                 </TableRow>
               ) : (
-                runs?.map((run) => (
-                  <TableRow key={run.id} className="group cursor-default">
+                runs.map((run) => (
+                  <TableRow key={run.id} className="group hover:bg-muted/50 transition-colors">
                     <TableCell>{getStatusBadge(run.status)}</TableCell>
                     <TableCell className="font-mono font-medium">{run.assetKey}</TableCell>
                     <TableCell className="text-muted-foreground text-sm">
@@ -83,8 +89,13 @@ export function RunsPage() {
                     <TableCell className="text-muted-foreground text-sm">
                       {run.durationMs ? `${(run.durationMs / 1000).toFixed(1)}s` : '--'}
                     </TableCell>
-                    <TableCell className="text-right font-mono text-xs text-muted-foreground">
-                      {run.id.split('-')[0]}...
+                    <TableCell className="text-right">
+                      <button 
+                        onClick={() => setSelectedRun(run)}
+                        className="p-2 hover:bg-accent rounded-md transition-colors text-muted-foreground hover:text-foreground"
+                      >
+                        <ExternalLink className="size-4" />
+                      </button>
                     </TableCell>
                   </TableRow>
                 ))
@@ -93,6 +104,20 @@ export function RunsPage() {
           </Table>
         </CardContent>
       </Card>
+      <Dialog open={!!selectedRun} onOpenChange={(open) => !open && setSelectedRun(null)}>
+        <DialogContent className="max-w-4xl h-[80vh] flex flex-col p-0">
+          <DialogHeader className="p-6 border-b">
+            <div className="flex items-center gap-4">
+               <DialogTitle className="font-mono text-lg">{selectedRun?.assetKey}</DialogTitle>
+               {selectedRun && getStatusBadge(selectedRun.status)}
+            </div>
+            <p className="text-xs text-muted-foreground font-mono mt-1">Run ID: {selectedRun?.id}</p>
+          </DialogHeader>
+          <div className="flex-1 p-6 overflow-hidden">
+            <RunLogViewer logs={selectedRun?.logs || []} />
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

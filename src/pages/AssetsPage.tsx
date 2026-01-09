@@ -1,19 +1,21 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { 
-  Table, 
-  TableBody, 
-  TableCell, 
-  TableHead, 
-  TableHeader, 
-  TableRow 
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow
 } from '@/components/ui/table';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Search, Filter, Database, ArrowRight } from 'lucide-react';
-import { Asset } from '@shared/types';
+import { Asset, Run } from '@shared/types';
+import { AssetDetailSheet } from '@/components/AssetDetailSheet';
 export function AssetsPage() {
   const [search, setSearch] = useState('');
+  const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
   const { data: assets, isLoading } = useQuery<Asset[]>({
     queryKey: ['assets'],
     queryFn: async () => {
@@ -21,12 +23,21 @@ export function AssetsPage() {
       return (await res.json()).data;
     }
   });
-  const filteredAssets = assets?.filter(a => 
-    a.key.toLowerCase().includes(search.toLowerCase()) || 
+  const { data: assetDetails } = useQuery<{asset: Asset, history: Run[]}>({
+    queryKey: ['asset-details', selectedAssetId],
+    queryFn: async () => {
+      if (!selectedAssetId) return null;
+      const res = await fetch(`/api/assets/${selectedAssetId}`);
+      return (await res.json()).data;
+    },
+    enabled: !!selectedAssetId,
+  });
+  const filteredAssets = assets?.filter(a =>
+    a.key.toLowerCase().includes(search.toLowerCase()) ||
     a.group.toLowerCase().includes(search.toLowerCase())
   );
   return (
-    <div className="space-y-6 animate-fade-in">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 md:py-10 space-y-6 animate-fade-in">
       <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
         <div className="space-y-1">
           <h1 className="text-3xl font-bold tracking-tight">Asset Catalog</h1>
@@ -35,8 +46,8 @@ export function AssetsPage() {
         <div className="flex items-center gap-2">
           <div className="relative w-full md:w-80">
             <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-            <Input 
-              placeholder="Search assets..." 
+            <Input
+              placeholder="Search assets..."
               className="pl-8"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -54,8 +65,8 @@ export function AssetsPage() {
             <TableRow>
               <TableHead className="w-[300px]">Asset Key</TableHead>
               <TableHead>Group</TableHead>
+              <TableHead>Status</TableHead>
               <TableHead>Description</TableHead>
-              <TableHead>Upstreams</TableHead>
               <TableHead className="text-right">Action</TableHead>
             </TableRow>
           </TableHeader>
@@ -69,7 +80,7 @@ export function AssetsPage() {
                 <TableCell colSpan={5} className="h-24 text-center">No assets found matching your criteria.</TableCell>
               </TableRow>
             ) : filteredAssets?.map((asset) => (
-              <TableRow key={asset.id}>
+              <TableRow key={asset.id} className="hover:bg-muted/50 transition-colors cursor-pointer" onClick={() => setSelectedAssetId(asset.id)}>
                 <TableCell className="font-mono font-medium">
                   <div className="flex items-center gap-2">
                     <Database className="h-4 w-4 text-muted-foreground" />
@@ -81,18 +92,16 @@ export function AssetsPage() {
                     {asset.group}
                   </Badge>
                 </TableCell>
+                <TableCell>
+                  {asset.lastStatus ? (
+                    <div className="flex items-center gap-1.5">
+                      <div className={`size-1.5 rounded-full ${asset.lastStatus === 'success' ? 'bg-emerald-500' : asset.lastStatus === 'running' ? 'bg-blue-500 animate-pulse' : 'bg-destructive'}`} />
+                      <span className="text-xs capitalize">{asset.lastStatus}</span>
+                    </div>
+                  ) : <span className="text-xs text-muted-foreground">Untracked</span>}
+                </TableCell>
                 <TableCell className="max-w-[300px] truncate text-muted-foreground text-sm">
                   {asset.description}
-                </TableCell>
-                <TableCell>
-                  <div className="flex -space-x-1">
-                    {asset.upstreams.map((u) => (
-                      <div key={u} className="size-5 rounded-full bg-accent border-2 border-background flex items-center justify-center">
-                        <span className="text-[8px] font-bold">U</span>
-                      </div>
-                    ))}
-                    {asset.upstreams.length === 0 && <span className="text-xs text-muted-foreground">None</span>}
-                  </div>
                 </TableCell>
                 <TableCell className="text-right">
                   <button className="text-primary hover:underline text-sm font-medium inline-flex items-center gap-1">
@@ -104,6 +113,12 @@ export function AssetsPage() {
           </TableBody>
         </Table>
       </div>
+      <AssetDetailSheet 
+        open={!!selectedAssetId} 
+        onOpenChange={(open) => !open && setSelectedAssetId(null)}
+        asset={assetDetails?.asset ?? null}
+        history={assetDetails?.history ?? []}
+      />
     </div>
   );
 }
