@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
-import { Plug2, Plus, Snowflake, Database, Cloud, RefreshCw, Trash2, CheckCircle2, AlertCircle, Terminal, Loader2 } from 'lucide-react';
+import { Plug2, Plus, Snowflake, Database, Cloud, RefreshCw, Trash2, CheckCircle2, AlertCircle, Terminal } from 'lucide-react';
 import { Integration, IntegrationType, ApiResponse } from '@shared/types';
 import { toast } from 'sonner';
 const CONNECTOR_TEMPLATES: { type: IntegrationType, name: string, icon: any }[] = [
@@ -19,33 +19,12 @@ export function IntegrationsPage() {
   const queryClient = useQueryClient();
   const [isAdding, setIsAdding] = useState(false);
   const [selectedType, setSelectedType] = useState<IntegrationType | null>(null);
-  const [formData, setFormData] = useState({ name: '', host: '', secret: '' });
   const { data: integrations, isLoading } = useQuery<Integration[]>({
     queryKey: ['integrations'],
     queryFn: async () => {
       const res = await fetch('/api/integrations');
       const json = await res.json();
       return json.data || [];
-    }
-  });
-  const createMutation = useMutation({
-    mutationFn: async (newIntegration: Partial<Integration>) => {
-      const res = await fetch('/api/integrations', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newIntegration)
-      });
-      return res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['integrations'] });
-      toast.success('Connector added successfully');
-      setIsAdding(false);
-      setSelectedType(null);
-      setFormData({ name: '', host: '', secret: '' });
-    },
-    onError: () => {
-      toast.error('Failed to create integration');
     }
   });
   const deleteMutation = useMutation({
@@ -59,29 +38,13 @@ export function IntegrationsPage() {
   });
   const testMutation = useMutation({
     mutationFn: async (id: string) => {
-      const res = await fetch('/api/integrations/test', { 
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ integrationId: id })
-      });
+      const res = await fetch('/api/integrations/test', { method: 'POST' });
       return res.json();
     },
     onSuccess: (data) => {
-      if (data.success) {
-        toast.success(`Connectivity OK (${data.data.latencyMs}ms)`);
-      } else {
-        toast.error('Connection check failed');
-      }
+      if (data.success) toast.success(`Connectivity OK (${data.data.latencyMs}ms)`);
     }
   });
-  const handleCreate = () => {
-    if (!selectedType || !formData.name) return;
-    createMutation.mutate({
-      name: formData.name,
-      type: selectedType,
-      config: { host: formData.host }
-    });
-  };
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 md:py-10 space-y-8 animate-fade-in">
       <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
@@ -97,7 +60,7 @@ export function IntegrationsPage() {
         {integrations?.map((integration) => {
           const Template = CONNECTOR_TEMPLATES.find(t => t.type === integration.type);
           return (
-            <Card key={integration.id} className="overflow-hidden group hover:border-primary/50 transition-colors">
+            <Card key={integration.id} className="overflow-hidden group">
               <CardHeader className="flex flex-row items-center gap-4 pb-4">
                 <div className="size-10 rounded-lg bg-primary/10 flex items-center justify-center">
                   {Template && <Template.icon className="size-5 text-primary" />}
@@ -117,23 +80,11 @@ export function IntegrationsPage() {
                 </div>
               </CardContent>
               <CardFooter className="bg-muted/30 px-4 py-3 flex gap-2">
-                <Button 
-                  variant="outline" 
-                  size="sm" 
-                  className="flex-1 h-8 text-xs" 
-                  onClick={() => testMutation.mutate(integration.id)}
-                  disabled={testMutation.isPending}
-                >
-                  {testMutation.isPending ? <Loader2 className="size-3 mr-2 animate-spin" /> : <CheckCircle2 className="size-3 mr-2" />}
+                <Button variant="outline" size="sm" className="flex-1 h-8 text-xs" onClick={() => testMutation.mutate(integration.id)}>
+                  {testMutation.isPending ? <RefreshCw className="size-3 mr-2 animate-spin" /> : <CheckCircle2 className="size-3 mr-2" />}
                   Test
                 </Button>
-                <Button 
-                  variant="ghost" 
-                  size="icon" 
-                  className="h-8 w-8 text-destructive hover:bg-destructive/10" 
-                  onClick={() => deleteMutation.mutate(integration.id)}
-                  disabled={deleteMutation.isPending}
-                >
+                <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:bg-destructive/10" onClick={() => deleteMutation.mutate(integration.id)}>
                   <Trash2 className="size-3.5" />
                 </Button>
               </CardFooter>
@@ -148,6 +99,32 @@ export function IntegrationsPage() {
           </div>
         )}
       </div>
+      <section className="space-y-4">
+        <h2 className="text-lg font-semibold flex items-center gap-2">
+          <Terminal className="size-5" /> Plugin Builder
+        </h2>
+        <Card className="bg-[#0d1117] text-slate-300 border-border/50">
+          <CardHeader>
+            <CardTitle className="text-sm text-white">Custom Operation Definition</CardTitle>
+            <CardDescription className="text-slate-500">Define YAML logic for materialization overrides.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <pre className="text-xs font-mono leading-relaxed bg-black/40 p-4 rounded-lg overflow-x-auto">
+{`# Example: Custom DBT materialization logic
+type: dbt_cloud
+job_id: 42931
+overrides:
+  schema: production_gold
+  threads: 8
+  full_refresh: \${ENV.FORCE_REFRESH}
+`}
+            </pre>
+          </CardContent>
+          <CardFooter className="border-t border-white/10">
+            <Button variant="ghost" size="sm" className="text-xs text-slate-400">Save as Template</Button>
+          </CardFooter>
+        </Card>
+      </section>
       <Dialog open={isAdding} onOpenChange={setIsAdding}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
@@ -169,26 +146,14 @@ export function IntegrationsPage() {
           </div>
           {selectedType && (
             <div className="space-y-3 animate-in fade-in slide-in-from-top-2">
-              <div className="space-y-1">
-                <label className="text-[10px] font-bold text-muted-foreground">NAME</label>
-                <Input placeholder="Sales DB Production" value={formData.name} onChange={e => setFormData(prev => ({ ...prev, name: e.target.value }))} />
-              </div>
-              <div className="space-y-1">
-                <label className="text-[10px] font-bold text-muted-foreground">HOST / ACCOUNT</label>
-                <Input placeholder="xy12345.snowflakecomputing.com" value={formData.host} onChange={e => setFormData(prev => ({ ...prev, host: e.target.value }))} />
-              </div>
-              <div className="space-y-1">
-                <label className="text-[10px] font-bold text-muted-foreground">API KEY / SECRET</label>
-                <Input type="password" placeholder="••••••••••••••••" value={formData.secret} onChange={e => setFormData(prev => ({ ...prev, secret: e.target.value }))} />
-              </div>
+              <Input placeholder="Connection Name (e.g. Sales Snowflake)" />
+              <Input placeholder="Account ID / Host" />
+              <Input type="password" placeholder="API Key / Secret" />
             </div>
           )}
           <DialogFooter>
-            <Button variant="outline" onClick={() => { setIsAdding(false); setSelectedType(null); }}>Cancel</Button>
-            <Button onClick={handleCreate} disabled={!selectedType || !formData.name || createMutation.isPending}>
-              {createMutation.isPending ? <Loader2 className="size-4 animate-spin mr-2" /> : null}
-              Connect
-            </Button>
+            <Button variant="outline" onClick={() => setIsAdding(false)}>Cancel</Button>
+            <Button disabled={!selectedType}>Connect</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -1,11 +1,11 @@
 import React from "react";
-import { 
-  Activity, 
-  GitMerge, 
-  Database, 
-  History, 
+import {
+  GitMerge,
+  Database,
+  History,
   LayoutDashboard,
-  Box
+  Box,
+  Plug2
 } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import {
@@ -24,6 +24,7 @@ const NAV_ITEMS = [
   { title: "Graph View", icon: GitMerge, url: "/graph" },
   { title: "Asset Catalog", icon: Database, url: "/assets" },
   { title: "Run History", icon: History, url: "/runs" },
+  { title: "Integrations", icon: Plug2, url: "/integrations" },
 ];
 export function AppSidebar(): JSX.Element {
   const location = useLocation();
@@ -45,8 +46,8 @@ export function AppSidebar(): JSX.Element {
           <SidebarMenu>
             {NAV_ITEMS.map((item) => (
               <SidebarMenuItem key={item.title}>
-                <SidebarMenuButton 
-                  asChild 
+                <SidebarMenuButton
+                  asChild
                   isActive={location.pathname === item.url}
                   tooltip={item.title}
                 >

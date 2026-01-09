@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import type { Asset, Run, DashboardStats, RunStatus, LogEntry, Schedule, PartitionMetadata } from '@shared/types';
+import type { Asset, Run, DashboardStats, RunStatus, LogEntry, Schedule, PartitionMetadata, Integration } from '@shared/types';
 import { MOCK_ASSETS } from '@shared/mock-data';
 export class GlobalDurableObject extends DurableObject {
     private async getAssets(): Promise<Asset[]> {
@@ -11,8 +11,31 @@ export class GlobalDurableObject extends DurableObject {
     private async getRuns(): Promise<Run[]> {
       return (await this.ctx.storage.get<Run[]>("runs_history")) || [];
     }
+    private async getIntegrations(): Promise<Integration[]> {
+      return (await this.ctx.storage.get<Integration[]>("integrations_registry")) || [
+        { id: 'int-1', name: 'Primary Snowflake', type: 'snowflake', status: 'connected', lastChecked: new Date().toISOString(), config: {} },
+        { id: 'int-2', name: 'Production Kafka', type: 'kafka', status: 'degraded', lastChecked: new Date().toISOString(), config: {} }
+      ];
+    }
     async getAllAssets(): Promise<Asset[]> {
       return this.getAssets();
+    }
+    async getAllIntegrations(): Promise<Integration[]> {
+      return this.getIntegrations();
+    }
+    async updateIntegration(integration: Integration): Promise<Integration[]> {
+      const current = await this.getIntegrations();
+      const updated = current.some(i => i.id === integration.id)
+        ? current.map(i => i.id === integration.id ? integration : i)
+        : [...current, integration];
+      await this.ctx.storage.put("integrations_registry", updated);
+      return updated;
+    }
+    async deleteIntegration(id: string): Promise<Integration[]> {
+      const current = await this.getIntegrations();
+      const updated = current.filter(i => i.id !== id);
+      await this.ctx.storage.put("integrations_registry", updated);
+      return updated;
     }
     async updatePipeline(updatedAssets: Asset[]): Promise<Asset[]> {
       await this.ctx.storage.put("assets_registry", updatedAssets);
@@ -47,11 +70,15 @@ export class GlobalDurableObject extends DurableObject {
       const healthy = assets.filter(a => a.lastStatus === 'success' || !a.lastStatus).length;
       const failed = assets.filter(a => a.lastStatus === 'failed').length;
       const active = runs.filter(r => r.status === 'running' || r.status === 'queued').length;
+      const totalSpend = runs.reduce((acc, r) => acc + (r.computeCost || 0), 0);
+      const avgCost = runs.length > 0 ? totalSpend / runs.length : 0;
       return {
         totalAssets: assets.length,
         healthyAssets: healthy,
         recentFailures: failed,
-        activeRuns: active
+        activeRuns: active,
+        totalMonthlySpend: totalSpend,
+        averageRunCost: avgCost
       };
     }
     async getRecentRuns(limit = 20): Promise<Run[]> {
@@ -70,7 +97,8 @@ export class GlobalDurableObject extends DurableObject {
         status: 'running',
         startedAt: new Date().toISOString(),
         logs: [
-          { timestamp: new Date().toISOString(), level: 'INFO', message: `Initializing materialization for ${asset.key}` }
+          { timestamp: new Date().toISOString(), level: 'INFO', message: `Initializing materialization for ${asset.key}` },
+          { timestamp: new Date().toISOString(), level: 'INFO', message: `Using compute strategy: ${asset.group}` }
         ]
       };
       const runs = await this.getRuns();
@@ -92,9 +120,9 @@ export class GlobalDurableObject extends DurableObject {
       return runIds;
     }
     private async simulateExecution(runId: string, assetId: string) {
-      const steps = ["Validating...", "Transforming...", "Writing..."];
+      const steps = ["Validating connection...", "Extracting partitions...", "Transforming via Spark...", "Committing metadata..."];
       for (const step of steps) {
-        await new Promise(resolve => setTimeout(resolve, 500));
+        await new Promise(resolve => setTimeout(resolve, 800));
         const runs = await this.getRuns();
         const run = runs.find(r => r.id === runId);
         if (run) {
@@ -104,10 +132,21 @@ export class GlobalDurableObject extends DurableObject {
       }
       const runs = await this.getRuns();
       const assets = await this.getAssets();
-      const status: RunStatus = Math.random() > 0.1 ? 'success' : 'failed';
+      const status: RunStatus = Math.random() > 0.05 ? 'success' : 'failed';
       const finishedAt = new Date().toISOString();
+      const duration = Date.now() - new Date(runs.find(r => r.id === runId)!.startedAt).getTime();
+      // Simulate economics
+      const computeCost = (duration / 1000) * (Math.random() * 0.5 + 0.1);
+      const rowsProcessed = Math.floor(Math.random() * 500000) + 10000;
       const updatedRuns = runs.map(r => r.id === runId ? {
-        ...r, status, finishedAt, durationMs: Date.now() - new Date(r.startedAt).getTime()
+        ...r, 
+        status, 
+        finishedAt, 
+        durationMs: duration,
+        computeCost,
+        rowsProcessed,
+        resourceUtilization: { cpu: Math.random() * 80 + 10, memory: Math.random() * 4096 + 512 },
+        logs: [...(r.logs || []), { timestamp: finishedAt, level: 'INFO', message: `Execution complete. Cost: $${computeCost.toFixed(4)}` }]
       } : r);
       const updatedAssets = assets.map(a => a.id === assetId ? { ...a, lastStatus: status, lastMaterializedAt: finishedAt } : a);
       await this.ctx.storage.put("runs_history", updatedRuns);

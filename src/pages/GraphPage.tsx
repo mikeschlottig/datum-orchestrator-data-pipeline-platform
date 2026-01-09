@@ -1,5 +1,5 @@
-import React, { useCallback, useState, useEffect, useRef, useMemo } from 'react';
-import { ReactFlow, Controls, Background, useNodesState, useEdgesState, Panel, NodeTypes, BackgroundVariant, MiniMap, Connection, addEdge } from '@xyflow/react';
+import React, { useCallback, useState, useEffect, useMemo } from 'react';
+import { ReactFlow, Controls, Background, useNodesState, useEdgesState, Panel, NodeTypes, BackgroundVariant, MiniMap, Connection, addEdge, ReactFlowProvider, useReactFlow } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getLayoutedElements } from '@/lib/graph-layout';
@@ -10,14 +10,13 @@ import { AssetDetailSheet } from '@/components/AssetDetailSheet';
 import { GraphPalette } from '@/components/GraphPalette';
 import { Asset } from '@shared/types';
 import { toast } from 'sonner';
-import type { Node, ReactFlowInstance } from '@xyflow/react';
+import type { Node } from '@xyflow/react';
 const nodeTypes: NodeTypes = { asset: AssetNode };
-export function GraphPage() {
+function GraphInner() {
   const queryClient = useQueryClient();
+  const { screenToFlowPosition } = useReactFlow();
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
   const [isAuthoring, setIsAuthoring] = useState(false);
-  const reactFlowWrapper = useRef<HTMLDivElement>(null);
-  const reactFlowRef = useRef<ReactFlowInstance>(null);
   const { data: assets = [], isLoading, refetch, isFetching } = useQuery<Asset[]>({
     queryKey: ['assets'],
     queryFn: async () => {
@@ -61,18 +60,16 @@ export function GraphPage() {
   });
   const onConnect = useCallback((params: Connection) => {
     setEdges((eds) => addEdge({ ...params, animated: true, style: { strokeWidth: 2 } }, eds));
-  }, []);
-
+  }, [setEdges]);
   const onDragOver = useCallback((event: React.DragEvent) => {
     event.preventDefault();
     event.dataTransfer.dropEffect = 'move';
   }, []);
-
   const onDrop = useCallback((event: React.DragEvent) => {
     if (!isAuthoring) return;
     event.preventDefault();
     const type = event.dataTransfer.getData('application/reactflow').toString();
-    const position = reactFlowRef.current?.screenToFlowPosition({
+    const position = screenToFlowPosition({
       x: event.clientX,
       y: event.clientY,
     });
@@ -83,14 +80,13 @@ export function GraphPage() {
       position,
       data: {
         label: `${type} Asset`,
-        group: type.toLowerCase(),
+        group: type,
         status: 'idle' as const,
-        lastStatus: undefined,
         onMaterialize: () => {},
       },
     };
     setNodes((nds) => nds.concat(newNode));
-  }, [setNodes, isAuthoring]);
+  }, [setNodes, isAuthoring, screenToFlowPosition]);
   useEffect(() => {
     if (assets.length > 0 && !isAuthoring) {
       const rfNodes = assets.map((asset) => ({
@@ -100,7 +96,8 @@ export function GraphPage() {
           label: asset.key,
           group: asset.group,
           status: asset.lastStatus,
-          onMaterialize: () => materializeMutation.mutate(asset.id)
+          onMaterialize: () => materializeMutation.mutate(asset.id),
+          estimatedCost: asset.estimatedCostPerRun || (Math.random() * 0.5)
         },
         position: asset.position || { x: 0, y: 0 },
       }));
@@ -117,7 +114,7 @@ export function GraphPage() {
       setNodes(layoutedNodes);
       setEdges(layoutedEdges);
     }
-  }, [assets, isAuthoring, materializeMutation]);
+  }, [assets, isAuthoring, materializeMutation, setNodes, setEdges]);
   const allAssets = useMemo(() => {
     if (!assets) return [];
     const serverAssets = assets.map(asset => {
@@ -131,16 +128,14 @@ export function GraphPage() {
         id: node.id,
         key: node.data.label,
         group: node.data.group,
-        description: 'Drag-dropped asset...',
+        description: 'New resource node...',
         upstreams: edges.filter(e => e.target === node.id).map(e => e.source),
         position: node.position || { x: 0, y: 0 },
         lastStatus: undefined,
-        lastRun: undefined,
         history: [],
       } as Asset));
     return [...serverAssets, ...newAssets];
   }, [assets, nodes, edges]);
-
   const handleSave = () => {
     pipelineUpdateMutation.mutate(allAssets);
   };
@@ -154,9 +149,8 @@ export function GraphPage() {
   return (
     <div className="flex-1 w-full h-full relative flex overflow-hidden">
       {isAuthoring && <GraphPalette />}
-      <div ref={reactFlowWrapper} className="flex-1 relative" onDragOver={onDragOver} onDrop={onDrop}>
+      <div className="flex-1 relative" onDragOver={onDragOver} onDrop={onDrop}>
         <ReactFlow
-          ref={reactFlowRef}
           nodes={nodes}
           edges={edges}
           nodeTypes={nodeTypes}
@@ -171,7 +165,7 @@ export function GraphPage() {
           <Controls />
           <Panel position="top-right" className="flex gap-2 bg-background/80 backdrop-blur p-2 rounded-lg border shadow-sm">
             <Button variant="outline" size="sm" onClick={() => setIsAuthoring(!isAuthoring)}>
-              {isAuthoring ? <PenTool className="size-4 mr-2" /> : <PenTool className="size-4 mr-2" />}
+              <PenTool className="size-4 mr-2" />
               {isAuthoring ? 'Exit Editor' : 'Edit Pipeline'}
             </Button>
             {isAuthoring && (
@@ -195,5 +189,12 @@ export function GraphPage() {
         history={[]}
       />
     </div>
+  );
+}
+export function GraphPage() {
+  return (
+    <ReactFlowProvider>
+      <GraphInner />
+    </ReactFlowProvider>
   );
 }

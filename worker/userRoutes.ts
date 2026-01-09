@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { Env } from './core-utils';
-import type { ApiResponse, DashboardStats, Asset, Run, BatchRunResponse, Schedule, PartitionMetadata } from '@shared/types';
+import type { ApiResponse, DashboardStats, Asset, Run, BatchRunResponse, Schedule, PartitionMetadata, Integration } from '@shared/types';
 export function userRoutes(app: Hono<{ Bindings: Env }>) {
     const getStub = (c: any) => c.env.GlobalDurableObject.get(c.env.GlobalDurableObject.idFromName("global"));
     app.get('/api/assets', async (c) => {
@@ -15,18 +15,33 @@ export function userRoutes(app: Hono<{ Bindings: Env }>) {
         if (!details) return c.json({ success: false, error: "Asset not found" }, 404);
         return c.json({ success: true, data: details } satisfies ApiResponse<{asset: Asset, history: Run[]}>);
     });
+    app.get('/api/integrations', async (c) => {
+        const stub = getStub(c);
+        const integrations = await stub.getAllIntegrations();
+        return c.json({ success: true, data: integrations } satisfies ApiResponse<Integration[]>);
+    });
+    app.post('/api/integrations', async (c) => {
+        const body = await c.req.json<Integration>();
+        const stub = getStub(c);
+        const updated = await stub.updateIntegration(body);
+        return c.json({ success: true, data: updated } satisfies ApiResponse<Integration[]>);
+    });
+    app.delete('/api/integrations/:id', async (c) => {
+        const id = c.req.param('id');
+        const stub = getStub(c);
+        const updated = await stub.deleteIntegration(id);
+        return c.json({ success: true, data: updated } satisfies ApiResponse<Integration[]>);
+    });
+    app.post('/api/integrations/test', async (c) => {
+        await new Promise(r => setTimeout(r, 1000));
+        return c.json({ success: true, data: { status: 'healthy', latencyMs: 142 } });
+    });
     app.put('/api/assets/:id/schedule', async (c) => {
         const id = c.req.param('id');
         const schedule = await c.req.json<Schedule>();
         const stub = getStub(c);
         const asset = await stub.updateAssetSchedule(id, schedule);
         return c.json({ success: true, data: asset } satisfies ApiResponse<Asset>);
-    });
-    app.get('/api/assets/:id/partitions', async (c) => {
-        const id = c.req.param('id');
-        const stub = getStub(c);
-        const partitions = await stub.getAssetPartitions(id);
-        return c.json({ success: true, data: partitions } satisfies ApiResponse<PartitionMetadata[]>);
     });
     app.post('/api/pipeline/update', async (c) => {
         const { assets } = await c.req.json<{ assets: Asset[] }>();

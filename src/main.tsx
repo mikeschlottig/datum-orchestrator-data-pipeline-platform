@@ -15,6 +15,7 @@ import { HomePage } from '@/pages/HomePage'
 import { GraphPage } from '@/pages/GraphPage'
 import { AssetsPage } from '@/pages/AssetsPage'
 import { RunsPage } from '@/pages/RunsPage'
+import { IntegrationsPage } from '@/pages/IntegrationsPage'
 import { AppLayout } from '@/components/layout/AppLayout'
 import { Toaster } from "@/components/ui/sonner";
 const queryClient = new QueryClient({
@@ -44,6 +45,11 @@ const router = createBrowserRouter([
   {
     path: "/runs",
     element: <AppLayout container><RunsPage /></AppLayout>,
+    errorElement: <RouteErrorBoundary />,
+  },
+  {
+    path: "/integrations",
+    element: <AppLayout container><IntegrationsPage /></AppLayout>,
     errorElement: <RouteErrorBoundary />,
   },
 ]);

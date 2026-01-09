@@ -1,4 +1,5 @@
 export type RunStatus = 'queued' | 'running' | 'success' | 'failed' | 'canceled';
+export type IntegrationType = 'snowflake' | 'kafka' | 'dbt_cloud' | 'custom' | 's3';
 export interface LogEntry {
   timestamp: string;
   level: 'INFO' | 'WARN' | 'ERROR';
@@ -15,6 +16,14 @@ export interface PartitionMetadata {
   lastMaterializedAt?: string;
   rowCount?: number;
 }
+export interface Integration {
+  id: string;
+  name: string;
+  type: IntegrationType;
+  status: 'connected' | 'degraded' | 'disconnected';
+  lastChecked: string;
+  config: Record<string, string>;
+}
 export interface Asset {
   id: string;
   key: string;
@@ -29,6 +38,9 @@ export interface Asset {
   schedule?: Schedule;
   partitions?: PartitionMetadata[];
   position?: { x: number; y: number };
+  computeStrategy?: string; // YAML/JS snippet
+  preferredIntegrationId?: string;
+  estimatedCostPerRun?: number;
 }
 export interface Run {
   id: string;
@@ -40,6 +52,12 @@ export interface Run {
   durationMs?: number;
   logs?: LogEntry[];
   partitionKey?: string;
+  computeCost?: number;
+  rowsProcessed?: number;
+  resourceUtilization?: {
+    cpu: number;
+    memory: number;
+  };
 }
 export interface ApiResponse<T = unknown> {
   success: boolean;
@@ -51,6 +69,8 @@ export interface DashboardStats {
   healthyAssets: number;
   recentFailures: number;
   activeRuns: number;
+  totalMonthlySpend: number;
+  averageRunCost: number;
 }
 export interface BatchRunResponse {
   runIds: string[];
