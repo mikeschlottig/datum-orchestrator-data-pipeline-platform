@@ -3,7 +3,7 @@ import { ReactFlow, Controls, Background, useNodesState, useEdgesState, Panel, N
 import '@xyflow/react/dist/style.css';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getLayoutedElements } from '@/lib/graph-layout';
-import { Loader2, RefreshCw, PenTool, Save } from 'lucide-react';
+import { Loader2, RefreshCw, PenTool, Save, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { AssetNode } from '@/components/nodes/AssetNode';
 import { AssetDetailSheet } from '@/components/AssetDetailSheet';
@@ -50,12 +50,17 @@ function GraphInner() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ assets: updatedAssets })
       });
-      return res.json();
+      const json = await res.json();
+      if (!json.success) throw new Error(json.error);
+      return json.data;
     },
     onSuccess: () => {
       toast.success('Pipeline configuration saved');
       setIsAuthoring(false);
       queryClient.invalidateQueries({ queryKey: ['assets'] });
+    },
+    onError: (error) => {
+      toast.error(error.message);
     }
   });
   const onConnect = useCallback((params: Connection) => {
@@ -79,9 +84,9 @@ function GraphInner() {
       type: 'asset',
       position,
       data: {
-        label: `${type} Asset`,
+        label: `${type} Node`,
         group: type,
-        status: 'idle' as const,
+        status: 'queued' as const,
         onMaterialize: () => {},
       },
     };
@@ -97,7 +102,7 @@ function GraphInner() {
           group: asset.group,
           status: asset.lastStatus,
           onMaterialize: () => materializeMutation.mutate(asset.id),
-          estimatedCost: asset.estimatedCostPerRun || (Math.random() * 0.5)
+          estimatedCost: asset.estimatedCostPerRun || 0
         },
         position: asset.position || { x: 0, y: 0 },
       }));
@@ -114,7 +119,7 @@ function GraphInner() {
       setNodes(layoutedNodes);
       setEdges(layoutedEdges);
     }
-  }, [assets, isAuthoring, materializeMutation, setNodes, setEdges]);
+  }, [assets, isAuthoring, setNodes, setEdges]); // Removed mutations from deps
   const allAssets = useMemo(() => {
     if (!assets) return [];
     const serverAssets = assets.map(asset => {
@@ -128,7 +133,7 @@ function GraphInner() {
         id: node.id,
         key: node.data.label,
         group: node.data.group,
-        description: 'New resource node...',
+        description: 'New manual node creation...',
         upstreams: edges.filter(e => e.target === node.id).map(e => e.source),
         position: node.position || { x: 0, y: 0 },
         lastStatus: undefined,
@@ -141,8 +146,11 @@ function GraphInner() {
   };
   if (isLoading) {
     return (
-      <div className="flex-1 flex items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+      <div className="flex-1 flex items-center justify-center bg-background/50 backdrop-blur">
+        <div className="flex flex-col items-center gap-4">
+          <Loader2 className="h-10 w-10 animate-spin text-primary" />
+          <p className="text-sm font-medium animate-pulse">Syncing pipeline graph...</p>
+        </div>
       </div>
     );
   }
@@ -158,20 +166,27 @@ function GraphInner() {
           onEdgesChange={onEdgesChange}
           onConnect={isAuthoring ? onConnect : undefined}
           onNodeClick={(_, node) => setSelectedAssetId(node.id)}
+          nodesDraggable={isAuthoring}
+          nodesConnectable={isAuthoring}
+          elementsSelectable={true}
           fitView
         >
-          <Background color="hsl(var(--muted-foreground))" variant={BackgroundVariant.Dots} />
-          <MiniMap className="bg-background border rounded-lg" zoomable pannable />
-          <Controls />
-          <Panel position="top-right" className="flex gap-2 bg-background/80 backdrop-blur p-2 rounded-lg border shadow-sm">
-            <Button variant="outline" size="sm" onClick={() => setIsAuthoring(!isAuthoring)}>
-              <PenTool className="size-4 mr-2" />
-              {isAuthoring ? 'Exit Editor' : 'Edit Pipeline'}
+          <Background color="hsl(var(--muted-foreground))" variant={BackgroundVariant.Dots} className="opacity-20" />
+          <MiniMap className="bg-background border rounded-lg !bottom-4 !right-4" zoomable pannable />
+          <Controls position="bottom-left" className="!bottom-4 !left-4" />
+          <Panel position="top-right" className="flex gap-2 bg-background/90 backdrop-blur p-2 rounded-lg border shadow-lg">
+            <Button 
+              variant={isAuthoring ? "destructive" : "outline"} 
+              size="sm" 
+              onClick={() => setIsAuthoring(!isAuthoring)}
+            >
+              {isAuthoring ? <X className="size-4 mr-2" /> : <PenTool className="size-4 mr-2" />}
+              {isAuthoring ? 'Cancel Edit' : 'Edit Graph'}
             </Button>
             {isAuthoring && (
               <Button size="sm" onClick={handleSave} disabled={pipelineUpdateMutation.isPending}>
                 {pipelineUpdateMutation.isPending ? <Loader2 className="size-4 mr-2 animate-spin" /> : <Save className="size-4 mr-2" />}
-                Save Changes
+                Commit Changes
               </Button>
             )}
             {!isAuthoring && (
@@ -185,7 +200,7 @@ function GraphInner() {
       <AssetDetailSheet
         open={!!selectedAssetId}
         onOpenChange={(open) => !open && setSelectedAssetId(null)}
-        asset={assets?.find(a => a.id === selectedAssetId) || null}
+        asset={allAssets?.find(a => a.id === selectedAssetId) || null}
         history={[]}
       />
     </div>

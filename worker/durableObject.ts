@@ -12,10 +12,14 @@ export class GlobalDurableObject extends DurableObject {
       return (await this.ctx.storage.get<Run[]>("runs_history")) || [];
     }
     private async getIntegrations(): Promise<Integration[]> {
-      return (await this.ctx.storage.get<Integration[]>("integrations_registry")) || [
+      const integrations = await this.ctx.storage.get<Integration[]>("integrations_registry");
+      if (integrations) return integrations;
+      const defaults: Integration[] = [
         { id: 'int-1', name: 'Primary Snowflake', type: 'snowflake', status: 'connected', lastChecked: new Date().toISOString(), config: {} },
         { id: 'int-2', name: 'Production Kafka', type: 'kafka', status: 'degraded', lastChecked: new Date().toISOString(), config: {} }
       ];
+      await this.ctx.storage.put("integrations_registry", defaults);
+      return defaults;
     }
     async getAllAssets(): Promise<Asset[]> {
       return this.getAssets();
@@ -28,6 +32,18 @@ export class GlobalDurableObject extends DurableObject {
       const updated = current.some(i => i.id === integration.id)
         ? current.map(i => i.id === integration.id ? integration : i)
         : [...current, integration];
+      await this.ctx.storage.put("integrations_registry", updated);
+      return updated;
+    }
+    async addIntegration(integration: Omit<Integration, 'id' | 'status' | 'lastChecked'>): Promise<Integration[]> {
+      const current = await this.getIntegrations();
+      const newIntegration: Integration = {
+        ...integration,
+        id: crypto.randomUUID(),
+        status: 'connected',
+        lastChecked: new Date().toISOString()
+      };
+      const updated = [...current, newIntegration];
       await this.ctx.storage.put("integrations_registry", updated);
       return updated;
     }
@@ -47,11 +63,22 @@ export class GlobalDurableObject extends DurableObject {
       await this.ctx.storage.put("assets_registry", updated);
       return updated.find(a => a.id === assetId)!;
     }
+    async updateAssetIntegration(assetId: string, integrationId: string): Promise<Asset> {
+      const assets = await this.getAssets();
+      const updated = assets.map(a => a.id === assetId ? { ...a, preferredIntegrationId: integrationId } : a);
+      await this.ctx.storage.put("assets_registry", updated);
+      return updated.find(a => a.id === assetId)!;
+    }
     async getAssetPartitions(assetId: string): Promise<PartitionMetadata[]> {
-      const days = ['2023-10-20', '2023-10-21', '2023-10-22', '2023-10-23', '2023-10-24'];
+      // Simulate partition discovery
+      const days = Array.from({ length: 7 }, (_, i) => {
+        const d = new Date();
+        d.setDate(d.getDate() - i);
+        return d.toISOString().split('T')[0];
+      });
       return days.map(d => ({
         key: d,
-        status: Math.random() > 0.2 ? 'fresh' : 'stale',
+        status: Math.random() > 0.15 ? 'fresh' : 'stale',
         lastMaterializedAt: new Date().toISOString(),
         rowCount: Math.floor(Math.random() * 1000000)
       }));
@@ -70,18 +97,19 @@ export class GlobalDurableObject extends DurableObject {
       const healthy = assets.filter(a => a.lastStatus === 'success' || !a.lastStatus).length;
       const failed = assets.filter(a => a.lastStatus === 'failed').length;
       const active = runs.filter(r => r.status === 'running' || r.status === 'queued').length;
-      const totalSpend = runs.reduce((acc, r) => acc + (r.computeCost || 0), 0);
-      const avgCost = runs.length > 0 ? totalSpend / runs.length : 0;
+      const successfulRuns = runs.filter(r => r.status === 'success');
+      const totalSpend = successfulRuns.reduce((acc, r) => acc + (r.computeCost || 0), 0);
+      const avgCost = successfulRuns.length > 0 ? totalSpend / successfulRuns.length : 0.045;
       return {
         totalAssets: assets.length,
         healthyAssets: healthy,
         recentFailures: failed,
         activeRuns: active,
-        totalMonthlySpend: totalSpend,
+        totalMonthlySpend: totalSpend * 30, // Pro-rated
         averageRunCost: avgCost
       };
     }
-    async getRecentRuns(limit = 20): Promise<Run[]> {
+    async getRecentRuns(limit = 50): Promise<Run[]> {
       const runs = await this.getRuns();
       return runs.sort((a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime()).slice(0, limit);
     }
@@ -96,15 +124,19 @@ export class GlobalDurableObject extends DurableObject {
         assetKey: asset.key,
         status: 'running',
         startedAt: new Date().toISOString(),
+        computeCost: 0, // Placeholder
+        resourceUtilization: { cpu: 0, memory: 0 }, // Placeholder
         logs: [
           { timestamp: new Date().toISOString(), level: 'INFO', message: `Initializing materialization for ${asset.key}` },
           { timestamp: new Date().toISOString(), level: 'INFO', message: `Using compute strategy: ${asset.group}` }
         ]
       };
+      // Atomic run creation
       const runs = await this.getRuns();
-      await this.ctx.storage.put("runs_history", [newRun, ...runs].slice(0, 500));
+      await this.ctx.storage.put("runs_history", [newRun, ...runs].slice(0, 1000));
       const updatedAssets = assets.map(a => a.id === assetId ? { ...a, lastStatus: 'running' as RunStatus } : a);
       await this.ctx.storage.put("assets_registry", updatedAssets);
+      // Fire and forget simulation
       this.simulateExecution(runId, assetId);
       return newRun;
     }
@@ -120,36 +152,51 @@ export class GlobalDurableObject extends DurableObject {
       return runIds;
     }
     private async simulateExecution(runId: string, assetId: string) {
-      const steps = ["Validating connection...", "Extracting partitions...", "Transforming via Spark...", "Committing metadata..."];
+      const steps = [
+        "Resolving dependencies...", 
+        "Validating source connections...", 
+        "Extracting source data...", 
+        "Executing transformation logic...", 
+        "Performing data quality checks...",
+        "Committing to target warehouse..."
+      ];
       for (const step of steps) {
-        await new Promise(resolve => setTimeout(resolve, 800));
+        await new Promise(resolve => setTimeout(resolve, Math.random() * 600 + 400));
+        // Refresh and update logs
         const runs = await this.getRuns();
-        const run = runs.find(r => r.id === runId);
-        if (run) {
-           run.logs?.push({ timestamp: new Date().toISOString(), level: 'INFO', message: step });
-           await this.ctx.storage.put("runs_history", runs);
-        }
+        const updatedRuns = runs.map(r => r.id === runId ? {
+          ...r,
+          logs: [...(r.logs || []), { timestamp: new Date().toISOString(), level: 'INFO', message: step }]
+        } as Run : r);
+        await this.ctx.storage.put("runs_history", updatedRuns);
       }
-      const runs = await this.getRuns();
-      const assets = await this.getAssets();
-      const status: RunStatus = Math.random() > 0.05 ? 'success' : 'failed';
+      // Finalize
+      const status: RunStatus = Math.random() > 0.08 ? 'success' : 'failed';
       const finishedAt = new Date().toISOString();
-      const duration = Date.now() - new Date(runs.find(r => r.id === runId)!.startedAt).getTime();
-      // Simulate economics
-      const computeCost = (duration / 1000) * (Math.random() * 0.5 + 0.1);
-      const rowsProcessed = Math.floor(Math.random() * 500000) + 10000;
-      const updatedRuns = runs.map(r => r.id === runId ? {
-        ...r, 
-        status, 
-        finishedAt, 
+      const currentRuns = await this.getRuns();
+      const currentRun = currentRuns.find(r => r.id === runId);
+      if (!currentRun) return;
+      const duration = Date.now() - new Date(currentRun.startedAt).getTime();
+      const computeCost = (duration / 1000) * (Math.random() * 0.4 + 0.1);
+      const rowsProcessed = Math.floor(Math.random() * 500000) + 5000;
+      const finalizedRuns = currentRuns.map(r => r.id === runId ? {
+        ...r,
+        status,
+        finishedAt,
         durationMs: duration,
         computeCost,
         rowsProcessed,
-        resourceUtilization: { cpu: Math.random() * 80 + 10, memory: Math.random() * 4096 + 512 },
-        logs: [...(r.logs || []), { timestamp: finishedAt, level: 'INFO', message: `Execution complete. Cost: $${computeCost.toFixed(4)}` }]
+        resourceUtilization: { cpu: Math.random() * 75 + 15, memory: Math.floor(Math.random() * 2048 + 256) },
+        logs: [...(r.logs || []), { timestamp: finishedAt, level: 'INFO', message: `Materialization finished with status: ${status.toUpperCase()}. Cost incurred: $${computeCost.toFixed(4)}` }]
       } : r);
-      const updatedAssets = assets.map(a => a.id === assetId ? { ...a, lastStatus: status, lastMaterializedAt: finishedAt } : a);
-      await this.ctx.storage.put("runs_history", updatedRuns);
+      const assets = await this.getAssets();
+      const updatedAssets = assets.map(a => a.id === assetId ? { 
+        ...a, 
+        lastStatus: status, 
+        lastMaterializedAt: finishedAt,
+        estimatedCostPerRun: computeCost 
+      } : a);
+      await this.ctx.storage.put("runs_history", finalizedRuns);
       await this.ctx.storage.put("assets_registry", updatedAssets);
     }
 }

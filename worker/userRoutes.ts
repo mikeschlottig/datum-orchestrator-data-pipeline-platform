@@ -15,6 +15,12 @@ export function userRoutes(app: Hono<{ Bindings: Env }>) {
         if (!details) return c.json({ success: false, error: "Asset not found" }, 404);
         return c.json({ success: true, data: details } satisfies ApiResponse<{asset: Asset, history: Run[]}>);
     });
+    app.get('/api/assets/:id/partitions', async (c) => {
+        const id = c.req.param('id');
+        const stub = getStub(c);
+        const partitions = await stub.getAssetPartitions(id);
+        return c.json({ success: true, data: partitions } satisfies ApiResponse<PartitionMetadata[]>);
+    });
     app.get('/api/integrations', async (c) => {
         const stub = getStub(c);
         const integrations = await stub.getAllIntegrations();
@@ -23,7 +29,12 @@ export function userRoutes(app: Hono<{ Bindings: Env }>) {
     app.post('/api/integrations', async (c) => {
         const body = await c.req.json<Integration>();
         const stub = getStub(c);
-        const updated = await stub.updateIntegration(body);
+        let updated;
+        if (body.id) {
+            updated = await stub.updateIntegration(body);
+        } else {
+            updated = await stub.addIntegration(body);
+        }
         return c.json({ success: true, data: updated } satisfies ApiResponse<Integration[]>);
     });
     app.delete('/api/integrations/:id', async (c) => {
@@ -33,8 +44,9 @@ export function userRoutes(app: Hono<{ Bindings: Env }>) {
         return c.json({ success: true, data: updated } satisfies ApiResponse<Integration[]>);
     });
     app.post('/api/integrations/test', async (c) => {
-        await new Promise(r => setTimeout(r, 1000));
-        return c.json({ success: true, data: { status: 'healthy', latencyMs: 142 } });
+        // Simulate a real test check
+        await new Promise(r => setTimeout(r, 600));
+        return c.json({ success: true, data: { status: 'healthy', latencyMs: Math.floor(Math.random() * 200 + 50) } });
     });
     app.put('/api/assets/:id/schedule', async (c) => {
         const id = c.req.param('id');
@@ -43,9 +55,40 @@ export function userRoutes(app: Hono<{ Bindings: Env }>) {
         const asset = await stub.updateAssetSchedule(id, schedule);
         return c.json({ success: true, data: asset } satisfies ApiResponse<Asset>);
     });
+    app.put('/api/assets/:id/integration', async (c) => {
+        const id = c.req.param('id');
+        const { integrationId } = await c.req.json<{ integrationId: string }>();
+        const stub = getStub(c);
+        const asset = await stub.updateAssetIntegration(id, integrationId);
+        return c.json({ success: true, data: asset } satisfies ApiResponse<Asset>);
+    });
     app.post('/api/pipeline/update', async (c) => {
         const { assets } = await c.req.json<{ assets: Asset[] }>();
         const stub = getStub(c);
+        // Basic DAG verification
+        const hasCycle = (nodes: Asset[]) => {
+            const adj = new Map<string, string[]>();
+            nodes.forEach(n => adj.set(n.id, n.upstreams));
+            const visited = new Set<string>();
+            const recStack = new Set<string>();
+            const isCyclic = (u: string): boolean => {
+                visited.add(u);
+                recStack.add(u);
+                for (const v of (adj.get(u) || [])) {
+                    if (!visited.has(v) && isCyclic(v)) return true;
+                    if (recStack.has(v)) return true;
+                }
+                recStack.delete(u);
+                return false;
+            };
+            for (const n of nodes) {
+                if (!visited.has(n.id) && isCyclic(n.id)) return true;
+            }
+            return false;
+        };
+        if (hasCycle(assets)) {
+            return c.json({ success: false, error: "Circular dependency detected. Pipeline must be a DAG." }, 400);
+        }
         const updated = await stub.updatePipeline(assets);
         return c.json({ success: true, data: updated } satisfies ApiResponse<Asset[]>);
     });
@@ -68,13 +111,5 @@ export function userRoutes(app: Hono<{ Bindings: Env }>) {
         } catch (e) {
             return c.json({ success: false, error: (e as Error).message }, 404);
         }
-    });
-    app.post('/api/materialize/all', async (c) => {
-        const stub = getStub(c);
-        const runIds = await stub.batchMaterialize();
-        return c.json({
-            success: true,
-            data: { runIds, message: `Triggered ${runIds.length} materializations.` }
-        } satisfies ApiResponse<BatchRunResponse>);
     });
 }
